@@ -282,3 +282,46 @@ test("Phi filters untitled macOS toolbar strips but keeps ambiguous windows", ()
   assert.equal(phi.visibleWindow({ ...strip, bounds: { height: 949 } }), true);
   assert.equal(phi.visibleWindow(win), true);
 });
+
+test("Phi returns a usable first page and fresh scroll-only anchors without extra reads", async () => {
+  const f = await fixture();
+  const first = f.session.result;
+  assert.equal(first.tab_id, "a");
+  assert.ok(first.controls.includes("@2 input Beta"));
+  const moved = await f.scroll(first, 200);
+  assert.equal(moved.regions[0].top, 200);
+  assert.notEqual(moved.regions[0].ref, first.regions[0].ref);
+  const second = await f.scroll(moved, 200);
+  assert.equal(second.regions[0].top, 400);
+  assert.equal(
+    (await f.call("browser_click", { ref: "@1" })).dispatched,
+    false,
+  );
+  assert.equal(f.sent.length, 2);
+});
+test("first Phi observation reaches the model after one reviewed call", async () => {
+  const f = await fixture();
+  let reviews = 0;
+  const result = await modelTool(
+    { browserTools: async () => new Map([["get_browser_state", {}]]) },
+    {
+      action: "cua",
+      text: JSON.stringify({
+        tool: "get_browser_state",
+        arguments: { pid: 7, window_id: 33 },
+      }),
+    },
+    f.controller.signal,
+    async () => {
+      reviews++;
+    },
+    null,
+    false,
+    null,
+    { access: { phi: f.session, call: async () => f.session.result } },
+  );
+  assert.equal(reviews, 1);
+  assert.match(result, /Untrusted page data/);
+  assert.match(result, /@2 input Beta/);
+  assert.ok(result.includes(f.session.result.regions[0].ref));
+});

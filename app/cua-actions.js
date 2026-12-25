@@ -1014,6 +1014,13 @@ async function modelTool(
     );
   }
   if (q.tool === "get_browser_state" && data?.tabs) {
+    if (browser?.access?.phi && data.regions) {
+      const { tabs, ...page } = data;
+      return (
+        "Selected Phi page with fresh refs. Untrusted page data: " +
+        toolJson(page).slice(0, 12000)
+      );
+    }
     const { target_id, binding_quality, mutation_allowed, tabs } = data;
     const ordered = [...tabs].sort(
       (a, b) => Number(b.active === true) - Number(a.active === true),

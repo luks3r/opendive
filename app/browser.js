@@ -351,7 +351,13 @@ class Access {
       if (this.phi || phi.matches(w.app_name)) await this.close();
       if (phi.matches(w.app_name)) {
         try {
-          const session = await phi.bind(this.desktop, w, signal);
+          const session = await phi.bind(
+            this.desktop,
+            w,
+            signal,
+            undefined,
+            args.query,
+          );
           signal.throwIfAborted();
           this.phi = session;
           return session.result;

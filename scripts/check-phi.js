@@ -31,16 +31,18 @@ async function main() {
     if (candidates.length !== 1)
       throw Error("Expected one visible Phi window.");
     const { pid, window_id } = candidates[0];
-    const { target_id, tabs } = await access.call(
+    const started = performance.now();
+    const view = await access.call(
       "get_browser_state",
       { pid, window_id },
       signal,
     );
+    const { target_id, tabs } = view;
     if (process.env.PHI_TEST_URL && tabs[0].url !== process.env.PHI_TEST_URL)
       throw Error("Different test page selected.");
     const ids = { target_id, tab_id: tabs[0].tab_id };
     const read = () => access.call("get_browser_state", ids, signal);
-    const view = await read();
+    console.log("Ready ms", Math.round(performance.now() - started));
     console.log("Visible Phi tab bound", {
       controls: view.controls.length,
       regions: view.regions.map(({ x, y, top, max }) => ({ x, y, top, max })),
@@ -52,14 +54,26 @@ async function main() {
         (!process.argv.includes("--nested") || r.name !== "page"),
     );
     if (!region) throw Error("No region with room to scroll down.");
+    const beforeScroll = performance.now();
     const result = await access.call(
       "browser_pointer",
       { ...ids, action: "scroll", ref: region.ref, delta_y: 420 },
       signal,
     );
+    console.log(
+      "Scroll and readback ms",
+      Math.round(performance.now() - beforeScroll),
+    );
     const next = await read();
     if (
       !result.changed ||
+      !result.regions?.some(
+        (r) =>
+          r.x === region.x &&
+          r.y === region.y &&
+          r.top > region.top &&
+          r.ref !== region.ref,
+      ) ||
       !next.regions.some(
         (r) =>
           r.x === region.x &&
