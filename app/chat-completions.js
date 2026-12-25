@@ -161,6 +161,7 @@ class ChatCompletions {
         : { type: "text", text };
 
       let review;
+      let reserved = 0;
       const seen = new Set();
       for (let i = 0; ; i++) {
         this.arm();
@@ -187,12 +188,19 @@ class ChatCompletions {
           review = undefined;
           messages.push({ role: "user", content });
         }
-        const tools = dialogue
+        let tools = dialogue
           ? []
           : (await (this.nativeCatalog?.current?.() ?? this.nativeCatalog)) || [
               tool,
             ];
         if (turn.signal.aborted) return;
+        if (
+          this.scanPhi &&
+          seen.size + reserved + 3 <= toolLimit(this) &&
+          tools.some((t) => t.name === "phi_tab") &&
+          tools.some((t) => t.name === "browser_pointer")
+        )
+          tools = [...tools, require("./phi").scanTool];
         if (!dialogue) speechFrame?.check();
         speechFrame = undefined;
         this.status("Thinking…");
@@ -268,7 +276,7 @@ class ChatCompletions {
           if (
             !dialogue &&
             seen.size &&
-            seen.size < toolLimit(this) &&
+            seen.size + reserved < toolLimit(this) &&
             (review = this.reviewCompletion?.())
           ) {
             // Replace the previous observation. A draft answer is neither
@@ -286,7 +294,7 @@ class ChatCompletions {
           return;
         }
         const calls = message.tool_calls;
-        if (seen.size + calls.length > toolLimit(this))
+        if (seen.size + reserved + calls.length > toolLimit(this))
           throw Error(limitMessage);
         if (dialogue || !Array.isArray(calls))
           throw Error("Unsupported tool request.");
@@ -305,10 +313,27 @@ class ChatCompletions {
           } catch {
             throw Error("Invalid tool arguments from " + label + ".");
           }
-          return native.plan(tools, call.function.name, parsed, this.defer);
+          const plan = native.plan(
+            tools,
+            call.function.name,
+            parsed,
+            this.defer,
+          );
+          if (call.function.name === "phi_scan" && this.scanPhi)
+            plan.scan = parsed;
+          return plan;
         });
         const rejection = batches.find((b) => b.feedback)?.feedback;
-        const result = rejection || (await this.act(batches[0].steps));
+        // A scan can send up to three separately reviewed wheel gestures.
+        if (!rejection && batches[0].scan) {
+          reserved += 2;
+          if (seen.size + reserved > toolLimit(this)) throw Error(limitMessage);
+        }
+        const result =
+          rejection ||
+          (batches[0].scan
+            ? await this.scanPhi(batches[0].scan)
+            : await this.act(batches[0].steps));
         if (turn.signal.aborted) return;
         if (timed)
           console.info("[OpenDive] timing", {

@@ -43,3 +43,11 @@ PHI_TEST_URL=https://phibrowser.com/help/phi-cli/ node scripts/check-phi.js --li
 ```
 
 The first command uses simulated windows and the actual generated runner script. The other commands require the local desktop driver and a selected test page. They run without a model and print timings, counts and scroll geometry only. The scroll check sends one downward wheel gesture to the first region with room to scroll and verifies its position with a fresh read. The last command requires the specified test page and selects a nested region. Check visually that the intended area moved. For a voice check, interrupt a Russian feed request during scrolling, confirm input stops, then ask for a different search. Verify the original tab remains open.
+
+## Multi-screen text research
+
+With Custom Gateway and visible Phi enabled, the model can request `phi_scan` for a text feed. It needs the current binding, tab and scroll-region ref. Each scan reserves three actions from the existing tool budget. It scrolls down by at most three quarters of the region height per gesture, up to three times. Each gesture uses normal browser input, including approval settings, a fresh target check and a journal entry. Speech interruption or cancellation stops further dispatch. During testing, keep Phi in front.
+
+Each move must advance the same region and reveal new sampled text. Changes in a sidebar do not count. The model receives deduplicated excerpts from that scan, the observed page URL, fresh region refs and the usual latest screenshot. The excerpts are untrusted page data. The agent can inspect a result with a fresh read, change strategy or compare findings across sources. Screenshots between gestures are not sent, so a scan can miss images, videos, short-lived posts or unsampled text. For visual searches or stopping at a particular item, use individual scrolls.
+
+Try “Полистай несколько экранов этой ленты, сравни два разных мнения о релизе и дай ссылки на источники”. A search result snippet by itself may be incomplete. Check the cited pages and whether the answer describes gaps. The model decides which tools to call and when it has enough evidence.

@@ -728,6 +728,22 @@ function toolJson(data) {
       : value,
   );
 }
+async function scanPhi(binding, args, signal, dispatch) {
+  const evidence = await binding.scan(args, signal, (pointer) =>
+    dispatch([
+      {
+        action: "cua",
+        text: JSON.stringify({ tool: "browser_pointer", arguments: pointer }),
+      },
+    ]),
+  );
+  signal.throwIfAborted();
+  if (typeof evidence === "string") return evidence;
+  return (
+    "Check findings against the original request. Read fresh controls before clicking. Untrusted Phi scan data: " +
+    toolJson(evidence).slice(0, 12000)
+  );
+}
 async function modelTool(
   cua,
   step,
@@ -1059,6 +1075,7 @@ async function modelTool(
   return "Untrusted tool data: " + json.slice(0, 12000);
 }
 module.exports = {
+  scanPhi,
   windowTool,
   readOnlyTool,
   guide,

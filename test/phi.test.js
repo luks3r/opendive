@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const phi = require("../app/phi");
 const { Access } = require("../app/browser");
-const { modelTool } = require("../app/cua-actions");
+const { modelTool, scanPhi } = require("../app/cua-actions");
 const win = { pid: 7, window_id: 33, app_name: "Phi Browser" };
 const origin = "https://example.org/";
 
@@ -324,4 +324,179 @@ test("first Phi observation reaches the model after one reviewed call", async ()
   assert.match(result, /Untrusted page data/);
   assert.match(result, /@2 input Beta/);
   assert.ok(result.includes(f.session.result.regions[0].ref));
+});
+
+async function feed(f) {
+  f.panel.scrollHeight = 5000;
+  f.tick = () => {
+    f.panel.innerText = "Пост " + f.panel.scrollTop;
+  };
+  return { ...f.idsForTab, ref: (await f.read()).regions[0].ref };
+}
+test("a scan follows only fresh anchors and gathers findings for one model decision", async () => {
+  const f = await fixture();
+  const args = await feed(f);
+  const signal = f.controller.signal;
+  const access = new Access({}, null, undefined, () => true);
+  access.phi = f.session;
+  let reviews = 0;
+  const send = ([step]) =>
+    modelTool(
+      { browserTools: async () => new Map([["browser_pointer", {}]]) },
+      step,
+      signal,
+      async () => {
+        reviews++;
+      },
+      null,
+      false,
+      null,
+      { access },
+    );
+  const { CustomGateway } = require("../app/vercel");
+  let calls = 0,
+    answer;
+  const client = new CustomGateway(
+    "",
+    {
+      baseUrl: "https://example.org/v1",
+      arm() {},
+      status() {},
+      cancel() {},
+      error: assert.fail,
+      act: assert.fail,
+      nativeCatalog: [
+        { type: "function", name: "phi_tab" },
+        { type: "function", name: "browser_pointer" },
+      ],
+      frame: async () => "data:image/jpeg;base64,QQ==",
+      scanPhi: async (parsed) => scanPhi(f.session, parsed, signal, send),
+      done: (value) => {
+        answer = value;
+      },
+    },
+    async (_, options) => {
+      const body = JSON.parse(options.body);
+      assert.ok(body.tools.some((t) => t.function.name === "phi_scan"));
+      const reply = (message) => Response.json({ choices: [{ message }] });
+      if (!calls++)
+        return reply({
+          role: "assistant",
+          tool_calls: [
+            {
+              id: "one",
+              type: "function",
+              function: { name: "phi_scan", arguments: JSON.stringify(args) },
+            },
+          ],
+        });
+      const report = body.messages.at(-2).content;
+      assert.match(report, /Untrusted Phi scan data/);
+      const evidence = JSON.parse(report.slice(report.indexOf("{")));
+      assert.equal(evidence.url, origin);
+      assert.deepEqual(
+        evidence.samples.map((s) => s.text),
+        ["Пост 600", "Пост 1200", "Пост 1800"],
+      );
+      assert.match(body.messages[1].content[0].text, /Сравни/);
+      assert.equal(
+        body.messages
+          .flatMap((m) => m.content)
+          .filter((c) => c?.type === "image_url").length,
+        1,
+      );
+      return reply({ content: "Три результата" });
+    },
+  );
+  await client.ask("Сравни посты в ленте");
+  assert.equal(calls, 2);
+  assert.equal(reviews, 3);
+  assert.equal(answer, "Три результата");
+  assert.equal(f.root.scrollTop, 0);
+  assert.equal(f.sent.length, 3);
+  assert.doesNotMatch(JSON.stringify(client.history), /Пост 1800/);
+  client.close();
+});
+test("unchanged feed stops a scan even when a sidebar changes", async () => {
+  const f = await fixture();
+  const args = await feed(f);
+  f.tick = () => {
+    f.root.innerText = "Clock " + f.panel.scrollTop;
+  };
+  const result = await f.session.scan(args, f.controller.signal, (p) =>
+    f.call("browser_pointer", p),
+  );
+  assert.equal(result.samples.length, 0);
+  assert.equal(f.sent.length, 1);
+  assert.match(result.reason, /No new text/);
+  assert.match(
+    await f.session.scan(
+      { ...args, ref: result.regions[0].ref },
+      f.controller.signal,
+      assert.fail,
+    ),
+    /No scan/,
+  );
+});
+test("a scan cannot use stale scopes, extra arguments, or resume after interruption", async () => {
+  const f = await fixture();
+  const args = await feed(f);
+  const signal = f.controller.signal;
+  for (const bad of [
+    { tab_id: "other" },
+    { ref: "bad" },
+    { action: "click" },
+    { target_id: "other" },
+  ])
+    assert.match(
+      await f.session.scan({ ...args, ...bad }, signal, assert.fail),
+      /No scan/,
+    );
+  assert.match(
+    await f.session.scan(args, new AbortController().signal, assert.fail),
+    /No scan/,
+  );
+  await assert.rejects(
+    f.session.scan(args, signal, async (p) => {
+      await f.call("browser_pointer", p);
+      f.controller.abort();
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(f.sent.length, 1);
+});
+test("refusal on the second gesture stops the scan without fallback", async () => {
+  const f = await fixture();
+  const args = await feed(f);
+  await assert.rejects(
+    f.session.scan(args, f.controller.signal, async (p) => {
+      if (f.sent.length) throw Error("denied");
+      return f.call("browser_pointer", p);
+    }),
+    /denied/,
+  );
+  assert.equal(f.sent.length, 1);
+});
+
+test("Russian speech onset cancels an active scan before the next gesture", async () => {
+  const RussianSpeech = require("../app/ru-voice");
+  const f = await fixture(),
+    args = await feed(f);
+  const prior = new AbortController();
+  const speech = new RussianSpeech({
+    turn: prior,
+    cancel: () => f.controller.abort(),
+    status() {},
+  });
+  speech.child = {};
+  await assert.rejects(
+    scanPhi(f.session, args, f.controller.signal, async ([step]) => {
+      const pointer = JSON.parse(step.text).arguments;
+      await f.call("browser_pointer", pointer);
+      speech.event(0, "start", "");
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(prior.signal.aborted, true);
+  assert.equal(f.sent.length, 1);
 });
