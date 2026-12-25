@@ -730,8 +730,9 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     return;
   }
   if (usesZipformer()) {
-    $("notice").textContent =
-      "Zipformer RU · Аудио остаётся на Mac. Сервер получает текст и снимки экрана по запросу. Выберите модель с поддержкой изображений и инструментов. Подтверждайте действия вручную.";
+    $("notice").textContent = prefs.dialogBuild
+      ? "Zipformer RU · Пока вы говорите, OpenDive локально обновляет снимок основного экрана в режиме Drive. Модель получает итоговый текст и нужные снимки по запросу. Аудио остаётся на Mac."
+      : "Zipformer RU · Аудио остаётся на Mac. Сервер получает текст и снимки экрана по запросу. Выберите модель с поддержкой изображений и инструментов. Подтверждайте действия вручную.";
     if (!refresh) populate([]);
     refreshVoice();
     return;

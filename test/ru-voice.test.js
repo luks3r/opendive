@@ -211,3 +211,42 @@ test("release drains six PCM frames and never sends partial words; unmute and re
   assert.equal(writes.filter((line) => line.length > 1000).length, 1);
   assert.deepEqual(turns, []);
 });
+
+test("Russian speech overlaps frame capture but sends only the final observation", async (t) => {
+  const { client, speech, errors } = fixture(t);
+  const SpeechFrames = require("../app/speech-frames");
+  const pending = Promise.withResolvers();
+  let requests = 0,
+    captures = 0;
+  client.speechFrames = new SpeechFrames(
+    () => 1,
+    () => {
+      captures++;
+      return pending.promise;
+    },
+  );
+  client.workflow = undefined;
+  client.frame = (_, preview) => preview.read();
+  const bodies = [];
+  client.request = async (_, options) => {
+    requests++;
+    bodies.push(JSON.parse(options.body));
+    return Response.json({ choices: [{ message: { content: "Готово" } }] });
+  };
+  speech.event(0, "start", "");
+  speech.event(0, "partial", "что");
+  await tick();
+  assert.equal(captures, 1);
+  assert.equal(requests, 0);
+  speech.event(0, "final", "что видно на экране");
+  await tick();
+  assert.equal(requests, 0);
+  pending.resolve("data:image/jpeg;base64,QQ==");
+  await tick();
+  assert.deepEqual(errors, []);
+  assert.equal(requests, 1);
+  assert.deepEqual(bodies[0].messages.at(-1).content, [
+    { type: "text", text: "что видно на экране" },
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,QQ==" } },
+  ]);
+});

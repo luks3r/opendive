@@ -8,6 +8,26 @@
 #include <math.h>
 #include <unistd.h>
 
+// Only use a local speech preview if the front application's visible
+// document window on the shared display is unchanged. No titles leave here.
+uint32_t opendive_preview_window(uint32_t displayId, int32_t pid) {
+    @autoreleasepool {
+        if (!CGPreflightScreenCaptureAccess()) return 0;
+        CGRect display = CGDisplayBounds(displayId);
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        for (NSDictionary *window in windows) {
+            if ([window[(id)kCGWindowOwnerPID] intValue] != pid ||
+                [window[(id)kCGWindowLayer] intValue] != 0) continue;
+            CGRect rect;
+            if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect)
+                || rect.size.height <= 48) continue;
+            return CGRectIntersectsRect(rect,display) ? [window[(id)kCGWindowNumber] unsignedIntValue] : 0;
+        }
+        return 0;
+    }
+}
+
 // Capture in the owning application process so macOS uses the application's
 // existing Screen Recording permission. The caller runs this off the UI thread.
 int opendive_capture_display(uint32_t displayId, uint32_t maxEdge,
@@ -63,9 +83,12 @@ int opendive_capture_display(uint32_t displayId, uint32_t maxEdge,
                     } else {
                         NSMutableData *data = [NSMutableData data];
                         CGImageDestinationRef destination = CGImageDestinationCreateWithData(
-                            (__bridge CFMutableDataRef)data, CFSTR("public.png"), 1, NULL);
+                            (__bridge CFMutableDataRef)data, maxEdge ? CFSTR("public.jpeg") : CFSTR("public.png"), 1, NULL);
                         if (destination) {
-                            CGImageDestinationAddImage(destination, image, NULL);
+                            // Encode the model frame once on the capture queue. Full-size crops
+                            // and exports still use lossless PNG.
+                            NSDictionary *options = maxEdge ? @{(id)kCGImageDestinationLossyCompressionQuality: @0.78} : nil;
+                            CGImageDestinationAddImage(destination, image, (__bridge CFDictionaryRef)options);
                             if (CGImageDestinationFinalize(destination)) result = data;
                             CFRelease(destination);
                         }

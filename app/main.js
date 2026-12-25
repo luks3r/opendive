@@ -1,3 +1,4 @@
+const SpeechFrames = require("./speech-frames");
 const { createAgent } = require("./agent");
 const appNotes = require("./app-notes");
 const { livePrompt } = require("./live-video");
@@ -1752,11 +1753,14 @@ async function media(kind, arg) {
 async function readMedia(kind, arg) {
   if (driver.gnome && kind === "record") shared();
   if ((compositor || driver.captureScreen) && kind !== "record") {
+    const bytes =
+      !compositor &&
+      (await driver.captureScreen(primary().id, kind === "frame" ? 1440 : 0));
+    if (kind === "frame" && bytes && bytes[0] === 0xff && bytes[1] === 0xd8)
+      return "data:image/jpeg;base64," + bytes.toString("base64");
     let img = compositor
       ? await capture()
-      : nativeImage.createFromBuffer(
-          await driver.captureScreen(primary().id, kind === "frame" ? 1440 : 0),
-        );
+      : nativeImage.createFromBuffer(bytes);
     if (img.isEmpty()) throw Error("No screen image from the desktop.");
     const { width, height } = img.getSize();
     if (kind === "crop") {
@@ -2637,6 +2641,27 @@ function connect() {
     !localModel;
   const model = modelSettings(config, providerEnv)[mode];
   const note = config.memories?.[providerScope(mode, model)];
+  function speechTarget() {
+    if (
+      !voice ||
+      live !== session ||
+      reviewing() ||
+      pendingDispatch ||
+      targetWindow ||
+      guard.resultPending ||
+      guard.newPlan ||
+      numbers.active ||
+      !config.onboarded ||
+      guide ||
+      simulation
+    )
+      return;
+    const pid = driver.active();
+    if (!pid || pid === process.pid) return;
+    const display = primary().id;
+    const win = driver.previewWindow(display, pid);
+    if (win) return [epoch, reviewCount(), display, pid, win].join("/");
+  }
   const session = createAgent(key, bound?.browser ? temporaryBrowser : cua, {
     tr,
     provider: mode,
@@ -2677,6 +2702,14 @@ function connect() {
       ? {
           baseUrl: config.customBaseUrl,
           streamReplies: dialogBuild,
+          speechFrames:
+            dialogBuild &&
+            driver.previewWindow &&
+            !bound &&
+            !guide &&
+            !simulation
+              ? new SpeechFrames(speechTarget, () => media("frame"))
+              : undefined,
           ruVoice,
         }
       : {}),
@@ -2807,7 +2840,7 @@ function connect() {
         visuals?.clearCaption();
       }
     },
-    frame: async (background = false) => {
+    frame: async (background = false, speechFrame) => {
       if (live !== session) return "";
       const token = epoch;
       if (pendingDispatch && executing !== token && !background) {
@@ -2826,7 +2859,7 @@ function connect() {
               () =>
                 guard.unverified
                   ? media("frame", "next")
-                  : guard.takeFrame() || media("frame"),
+                  : guard.takeFrame() || speechFrame?.read() || media("frame"),
               pointerMode(config.pointerMode) === "adaptive"
                 ? waitForUser
                 : undefined,

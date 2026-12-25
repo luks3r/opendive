@@ -86,7 +86,10 @@ class ChatCompletions {
   ask(text, audio, pending, revision) {
     return this.runTurn(text, { audio, pending, revision });
   }
-  async runTurn(text, { audio, pending, revision, spoken = false }) {
+  async runTurn(
+    text,
+    { audio, pending, revision, spoken = false, speechFrame },
+  ) {
     if (this.closed) return;
     this.turn?.abort();
     if (!spoken && !audio && this.speech.recognize) this.speech.reset();
@@ -114,6 +117,7 @@ class ChatCompletions {
           this.done("Остановлено");
           return;
         }
+        speechFrame?.check();
         if (revision) text = revision(text);
         this.goalKnown?.(text);
         const workflow = this.workflow?.(text);
@@ -164,7 +168,9 @@ class ChatCompletions {
         const started = timed && performance.now();
         if (!dialogue) {
           this.status("Looking…");
-          const url = await this.frame();
+          const url = speechFrame
+            ? await this.frame(false, speechFrame)
+            : await this.frame();
           if (turn.signal.aborted) return;
           const hint = this.observe && (await this.observe(url));
           if (turn.signal.aborted) return;
@@ -187,6 +193,8 @@ class ChatCompletions {
               tool,
             ];
         if (turn.signal.aborted) return;
+        if (!dialogue) speechFrame?.check();
+        speechFrame = undefined;
         this.status("Thinking…");
         const requestSignal = AbortSignal.any([
           turn.signal,

@@ -28,14 +28,19 @@ function quartz() {
     ...(packaged ? ["cua"] : []),
     "opendive-screen.dylib",
   );
-  let captureScreen;
+  let captureScreen, previewWindow;
   if (
     Number(require("node:os").release().split(".")[0]) >= 23 &&
     require("node:fs").existsSync(screenLibrary)
   ) {
-    captureScreen = require("./screen-capture").bindScreenCapture(
-      ffi.load(screenLibrary),
-    );
+    const bridge = ffi.load(screenLibrary);
+    captureScreen = require("./screen-capture").bindScreenCapture(bridge);
+    // Source checkouts can still have an older, screenshot-only driver.
+    try {
+      previewWindow = bridge.func(
+        "uint32_t opendive_preview_window(uint32_t, int32_t)",
+      );
+    } catch {}
   }
   return {
     talkHeld: () =>
@@ -47,6 +52,7 @@ function quartz() {
     focus: focusApp,
     ownFocus: () => frontProcess() === process.pid,
     captureScreen,
+    previewWindow,
     requestScreenAccess: lib.func("bool CGRequestScreenCaptureAccess(void)"),
   };
 }

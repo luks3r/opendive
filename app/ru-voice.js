@@ -65,6 +65,7 @@ class RussianSpeech {
       client.cancel();
       client.partial?.("");
       client.status("Listening…");
+      client.speechFrames?.start();
     } else if (this.active && event === "partial") {
       client.partial?.(text);
     } else if (this.active && event === "final") {
@@ -72,13 +73,14 @@ class RussianSpeech {
       this.releaseFrames = 0;
       const revision = this.revision;
       this.revision = null;
+      const speechFrame = client.speechFrames?.finish();
       if (!text) {
         client.partial?.("");
         client.done("Не удалось разобрать команду. Повторите ещё раз.");
         return;
       }
       client.prepare?.();
-      void client.runTurn(text, { spoken: true, revision });
+      void client.runTurn(text, { spoken: true, revision, speechFrame });
     }
   }
   push(bytes) {
@@ -96,9 +98,12 @@ class RussianSpeech {
       );
   }
   holdReleased(released) {
+    if (released) this.client.speechFrames?.pause();
+    else this.client.speechFrames?.stop();
     this.releaseFrames = released && this.active ? 6 : 0;
   }
   reset() {
+    this.client.speechFrames?.stop();
     this.releaseFrames = 0;
     this.generation++;
     this.active = false;
@@ -115,6 +120,7 @@ class RussianSpeech {
       );
   }
   close() {
+    this.client.speechFrames?.stop();
     clearTimeout(this.timer);
     this.ready?.reject(
       Error(
