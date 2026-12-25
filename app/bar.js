@@ -137,9 +137,11 @@ function foldBar(value) {
 }
 $("fold").onclick = () => foldBar(!folded);
 $("expandBar").onclick = () => foldBar(false);
-function muteMic(value) {
+function muteMic(value, released = false) {
   if (!voice) return;
   muted = value;
+  if (prefs?.ruVoice && prefs.provider === "custom")
+    dive.send("holdReleased", value && released);
   for (const track of stream?.getAudioTracks() || []) track.enabled = !muted;
   refresh();
 }

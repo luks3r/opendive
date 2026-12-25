@@ -2,6 +2,7 @@
 // Recognize only explicit conversation cues. An ambiguous follow-up, a visual
 // question or a request to act still goes through the normal desktop path.
 const followUps = [
+  /^(?:что (?:я|ты) (?:только что )?(?:спросил[аи]?|сказал[аи]?|ответил[аи]?|предложил[аи]?|рекомендовал[аи]?)|о ч[её]м мы (?:только что )?(?:говорили|договаривались)|(?:повтори|перефразируй|объясни|сократи) (?:свой |твой )?(?:последний |предыдущий )?ответ|перескажи наш разговор)[?.!]*$/u,
   /^(?:what|which (?:one|option|name)) did (?:i|you|we) (?:just |originally )?(?:say|ask|mean|mention|choose|pick|recommend|call|decide|discuss)\b/,
   /^what (?:was|were) (?:my|your|our) (?:last|previous|original|first) (?:answer|question|message|choice)\b/,
   /^(?:what were we (?:talking about|discussing)|do you remember what (?:i|we) (?:said|asked|discussed))\b/,

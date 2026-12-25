@@ -105,6 +105,15 @@ class ChatCompletions {
         if (!text) return noTranscript(this);
         this.partial?.(text);
         this.transcript?.(text);
+        // Zipformer already interrupted the previous turn on speech onset.
+        // Never reinterpret a standalone stop as a new desktop task.
+        if (
+          spoken &&
+          /^(?:стоп|остановись|останови выполнение)[.!]?$/iu.test(text.trim())
+        ) {
+          this.done("Остановлено");
+          return;
+        }
         if (revision) text = revision(text);
         this.goalKnown?.(text);
         const workflow = this.workflow?.(text);
@@ -151,6 +160,8 @@ class ChatCompletions {
       const seen = new Set();
       for (let i = 0; ; i++) {
         this.arm();
+        const timed = process.env.OPENDIVE_TIMINGS === "1";
+        const started = timed && performance.now();
         if (!dialogue) {
           this.status("Looking…");
           const url = await this.frame();
@@ -182,6 +193,8 @@ class ChatCompletions {
           AbortSignal.timeout(90000),
         ]);
         this.onModelRequest?.();
+        const sent = timed && performance.now();
+        let firstText;
         const res = await requestModel(this.request, endpoint, {
           method: "POST",
           redirect: "error",
@@ -221,6 +234,7 @@ class ChatCompletions {
           res,
           requestSignal,
           (partial) => {
+            if (timed) firstText ??= performance.now();
             if (!turn.signal.aborted) this.status(partial, true);
           },
           label,
@@ -228,6 +242,17 @@ class ChatCompletions {
         );
         if (turn.signal.aborted) return;
         if (!message) throw Error("No response from " + label + ".");
+        const received = timed && performance.now();
+        if (timed)
+          console.info("[OpenDive] timing", {
+            round: i + 1,
+            screen: !dialogue,
+            prepareMs: Math.round(sent - started),
+            firstTextMs:
+              firstText === undefined ? null : Math.round(firstText - sent),
+            modelMs: Math.round(received - sent),
+            tool: !!message.tool_calls?.length,
+          });
         if (!message.tool_calls?.length) {
           if (typeof message.content !== "string" || !message.content.trim())
             return unconfirmed(this, seen.size);
@@ -277,6 +302,11 @@ class ChatCompletions {
         const rejection = batches.find((b) => b.feedback)?.feedback;
         const result = rejection || (await this.act(batches[0].steps));
         if (turn.signal.aborted) return;
+        if (timed)
+          console.info("[OpenDive] timing", {
+            round: i + 1,
+            toolMs: Math.round(performance.now() - received),
+          });
         const unsent = batches
           .slice(rejection ? 0 : 1)
           .flatMap((b) => b.steps || []);

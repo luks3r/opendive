@@ -66,6 +66,21 @@ test("review reset, interruption, empty speech and close discard queued results"
   assert.deepEqual(turns, []);
   assert.deepEqual(errors, []);
 });
+test("a standalone spoken stop needs no screenshot or model, but a correction still runs", async (t) => {
+  const { client, speech, turns } = fixture(t);
+  const replies = [];
+  client.done = (message) => replies.push(message);
+  speech.event(0, "start", "");
+  speech.event(0, "final", "Стоп!");
+  await tick();
+  assert.deepEqual(replies, ["Остановлено"]);
+  assert.deepEqual(turns, []);
+  speech.event(0, "start", "");
+  speech.event(0, "final", "стоп открой другую статью");
+  await tick();
+  assert.deepEqual(turns, ["стоп открой другую статью"]);
+});
+
 test("missing Russian worker fails closed without contacting Whisper", async (t) => {
   const { client } = fixture(t);
   client.ruVoice = "/missing/opendive-voice";
@@ -77,7 +92,7 @@ test(
   "Silero and streaming Zipformer keep a Russian request together across a breath",
   {
     skip: !process.env.OPENDIVE_RU_VOICE || process.platform !== "darwin",
-    timeout: 45000,
+    timeout: 60000,
   },
   async (t) => {
     const fs = require("node:fs");
@@ -123,15 +138,16 @@ test(
     const { client, turns, partials, errors } = fixture(t);
     client.ruVoice = process.env.OPENDIVE_RU_VOICE;
     const silence = (n) => Array(n).fill(Buffer.alloc(640));
-    for (const [gap, count] of [
+    for (const [gap, count, release] of [
       [420, 1],
       [800, 1],
       [1200, 2],
+      [420, 1, true],
     ]) {
       turns.length = partials.length = 0;
       const complete = Promise.withResolvers();
       client.done = () => {
-        if (turns.length === count) complete.resolve();
+        if (turns.length === count) complete.resolve(performance.now());
       };
       client.error = complete.reject;
       await client.voiceReady();
@@ -140,12 +156,28 @@ test(
         ...first,
         ...silence(gap / 20),
         ...second,
-        ...silence(70),
       ]) {
         client.audio(frame);
         await require("node:timers/promises").setTimeout(20);
       }
-      await complete.promise;
+      const ended = performance.now();
+      if (release) client.speech.holdReleased(true);
+      for (const frame of silence(release ? 30 : 70)) {
+        client.audio(frame);
+        await require("node:timers/promises").setTimeout(20);
+      }
+      const elapsed = Math.round((await complete.promise) - ended);
+      t.diagnostic(
+        "gap " +
+          gap +
+          " ms, " +
+          (release ? "release" : "automatic") +
+          ", final after " +
+          elapsed +
+          " ms",
+      );
+      if (release) assert.ok(elapsed < 600);
+      client.speech.close();
       assert.equal(turns.length, count, String(gap));
       assert.match(turns.join(" "), /ленту.*интересное/i);
       assert.ok(partials.some((text) => text && !turns.includes(text)));
@@ -153,3 +185,29 @@ test(
     }
   },
 );
+
+test("release drains six PCM frames and never sends partial words; unmute and reset cancel the flush", (t) => {
+  const { speech, turns } = fixture(t);
+  const writes = [];
+  speech.child.stdin.write = (line) => writes.push(line);
+  const frames = (n) => {
+    for (let i = 0; i < n; i++) speech.push(Buffer.alloc(640));
+  };
+  speech.event(0, "start", "");
+  speech.event(0, "partial", "открой");
+  speech.holdReleased(true);
+  frames(5);
+  assert.equal(writes.length, 5);
+  frames(1);
+  assert.equal(writes.length, 7);
+  assert.deepEqual(Buffer.from(writes.at(-1), "base64"), Buffer.alloc(38400));
+  assert.deepEqual(turns, []);
+  speech.holdReleased(true);
+  speech.holdReleased(false);
+  frames(6);
+  speech.holdReleased(true);
+  speech.reset();
+  frames(6);
+  assert.equal(writes.filter((line) => line.length > 1000).length, 1);
+  assert.deepEqual(turns, []);
+});

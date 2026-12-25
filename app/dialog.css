@@ -345,6 +345,11 @@ main.dialogMode:has(#settings[hidden]):has(#command:not(.folded, [hidden])) {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    @media (prefers-reduced-motion: no-preference) {
+      &.listeningNow #dialogBrand svg {
+        transform: scale(calc(1 + var(--micPower, 0) * 0.22));
+      }
+    }
     &.listeningNow #dialogBrand span {
       color: var(--accent);
     }

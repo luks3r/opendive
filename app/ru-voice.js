@@ -59,6 +59,7 @@ class RussianSpeech {
     if (generation !== this.generation || client.closed || !this.child) return;
     if (event === "start") {
       this.active = true;
+      this.releaseFrames = 0;
       this.revision = client.voiceRevision?.();
       client.turn?.abort();
       client.cancel();
@@ -68,6 +69,7 @@ class RussianSpeech {
       client.partial?.(text);
     } else if (this.active && event === "final") {
       this.active = false;
+      this.releaseFrames = 0;
       const revision = this.revision;
       this.revision = null;
       if (!text) {
@@ -85,8 +87,19 @@ class RussianSpeech {
     if (data.length !== 640 || this.child.stdin.writableLength > 64000)
       return this.fail();
     this.child.stdin.write(data.toString("base64") + "\n");
+    // Only an explicit push-to-talk release ends a turn early. Drain 120 ms
+    // of queued microphone audio, then feed silence through the same VAD and
+    // final decoder. The worker still owns the final text and generation.
+    if (this.releaseFrames && --this.releaseFrames === 0)
+      this.child.stdin.write(
+        Buffer.alloc(16000 * 2 * 1.2).toString("base64") + "\n",
+      );
+  }
+  holdReleased(released) {
+    this.releaseFrames = released && this.active ? 6 : 0;
   }
   reset() {
+    this.releaseFrames = 0;
     this.generation++;
     this.active = false;
     this.revision = null;

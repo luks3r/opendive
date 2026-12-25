@@ -161,6 +161,10 @@ const threadView = (() => {
     panel.classList.toggle("listeningNow", listening);
     if (!full && voice && prefs.onboarded)
       brand.textContent = $("sharingMode").textContent;
+    if (!full && listening && (draft || listeningMessage))
+      brand.textContent = prefs.onboarded
+        ? "Слышу · " + $("sharingMode").textContent
+        : "Слышу вас…";
     foot.querySelector("span").textContent = state;
     foot.querySelector("small").textContent = !prefs.onboarded
       ? "Только на этом Mac"
@@ -171,6 +175,7 @@ const threadView = (() => {
     $("dialogClear").disabled = !list.childElementCount || busy || !!draft;
     $("dialogGear").disabled = busy || !$("approval").hidden;
     $("dialogConnect").disabled = voice;
+    if (!listening) $("dialogBrand").style.removeProperty("--micPower");
     if (full && !listening && !intro.hidden) wave();
     if (!prefs.onboarded)
       input.placeholder = listening ? "Говорите…" : "Проверить микрофон";
@@ -248,7 +253,13 @@ const threadView = (() => {
     paint,
     receive,
     level(levels) {
-      if (full && !intro.hidden) wave(Math.max(...levels));
+      const power = Math.max(...levels);
+      if (full && !intro.hidden) wave(power);
+      else if (!full)
+        $("dialogBrand").style.setProperty(
+          "--micPower",
+          Math.max(0, power - 0.14),
+        );
     },
   };
 })();

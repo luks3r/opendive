@@ -2977,6 +2977,11 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
+ipcMain.on("holdReleased", (event, released) => {
+  if (!fromBar(event) || !voice || reviewing() || typeof released !== "boolean")
+    return;
+  live?.speech?.holdReleased?.(released);
+});
 ipcMain.on("audio", (event, bytes) => {
   if (!voice || !fromBar(event)) return;
   if (micTest) return micTest.push(bytes);

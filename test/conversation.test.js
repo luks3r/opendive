@@ -47,6 +47,9 @@ const reply = (message) => Response.json({ choices: [{ message }] });
 test("only explicit follow-ups with history take the conversation path", () => {
   for (const text of [
     "What did I just ask?",
+    "Что я только что спросил?",
+    "Перефразируй свой последний ответ",
+    "О чём мы говорили?",
     "Which one did you recommend?",
     "Do you remember what we discussed?",
     "Why did you misunderstand me?",
@@ -61,6 +64,9 @@ test("only explicit follow-ups with history take the conversation path", () => {
   }
   for (const text of [
     "Which one?",
+    "Что я спросил? Открой вкладку",
+    "Повтори ответ и прокрути вниз",
+    "Что на экране?",
     "Where is the ferry?",
     "What did I say about this screen?",
     "No, I meant the second button.",

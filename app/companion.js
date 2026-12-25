@@ -322,10 +322,10 @@ const companion = (() => {
     else beginVoice();
     paint();
   }
-  function lift() {
+  function lift(released = false) {
     if (!held) return;
     held = null;
-    if (voice) muteMic(true);
+    if (voice) muteMic(true, released);
     else if (starting !== undefined) dive.send("stop");
     paint();
   }
@@ -338,7 +338,7 @@ const companion = (() => {
     talk.onpointerup =
     talk.onpointercancel =
       (e) => {
-        if (held === e.pointerId) lift();
+        if (held === e.pointerId) lift(e.type === "pointerup");
       };
   talk.onkeydown = (e) => {
     if (e.code === "Space" || e.code === "Enter") {
@@ -347,7 +347,8 @@ const companion = (() => {
     }
   };
   talk.onkeyup = (e) => {
-    if (held === "key" && (e.code === "Space" || e.code === "Enter")) lift();
+    if (held === "key" && (e.code === "Space" || e.code === "Enter"))
+      lift(true);
   };
   talk.onblur = () => {
     if (held === "key") lift();
@@ -362,7 +363,7 @@ const companion = (() => {
     sync,
     hotkey(down) {
       if (down) press("global");
-      else if (held === "global") lift();
+      else if (held === "global") lift(true);
     },
     reset() {
       held = null;
