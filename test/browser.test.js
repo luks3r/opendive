@@ -79,6 +79,13 @@ test("stored profile permission is explicit, separate from Never ask and reset o
   assert.equal(save({}, "true").autoBrowser, false);
   assert.equal(save({}, true).autoBrowser, true);
   assert.equal(save({ provider: "api" }, true).autoBrowser, false);
+  assert.equal(save({}, true).phiBrowser, false);
+  const phi = (config, autoBrowser) =>
+    saveConfig(config, { ...form, autoBrowser, phiBrowser: true }, null, {})
+      .phiBrowser;
+  assert.equal(phi({}, true), true);
+  assert.equal(phi({}, false), false);
+  assert.equal(phi({ provider: "api" }, true), false);
 });
 test("bind on demand, prepare on Cua setup refusal, reuse without a second prompt and disconnect", async () => {
   const { access, driver, signal, sent } = fixture();
@@ -385,6 +392,8 @@ test("desktop discovery only uses scoped tab commands on opt-in and never expose
     "get_browser_state",
   ]);
   assert.equal(probes, 1);
+  const withPhi = await catalog(driver, false, 1000, false, true, true);
+  assert.ok(withPhi.some((tool) => tool.name === "phi_tab"));
   driver.browserTools = async () => {
     throw Error("unavailable");
   };

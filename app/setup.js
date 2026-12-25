@@ -1134,6 +1134,11 @@ async function openSettings(
   $("showCursor").checked = prefs.showCursor;
   $("replyCaptions").checked = prefs.replyCaptions;
   $("autoBrowser").checked = prefs.autoBrowser === true;
+  $("phiOptions").hidden = !prefs.phiSupported;
+  $("phiMissing").hidden = !!prefs.phiAvailable;
+  $("phiBrowser").checked = prefs.phiBrowser === true;
+  $("phiBrowser").disabled = !prefs.autoBrowser || !prefs.phiAvailable;
+  $("phiBrowser").dataset.available = prefs.phiAvailable ? "yes" : "no";
   $("debugNotice").hidden = !prefs.autoBrowser;
   $("linuxBrowserHint").hidden = prefs.platform !== "linux";
   $("cursorOptions").hidden = !prefs.showCursor;
@@ -1250,6 +1255,7 @@ async function save(listen) {
           : "",
       slow: $("slow").checked,
       autoBrowser: $("autoBrowser").checked,
+      phiBrowser: $("phiBrowser").checked,
       reviewMode: requestedReview,
       voiceApproval: $("voiceApproval").checked,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,

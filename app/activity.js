@@ -50,6 +50,7 @@ $("workWindow").onchange = async () => {
 function activityAction(step) {
   switch (step.action) {
     case "visit":
+    case "phi_tab":
     case "browser_navigate":
       return tr("Open website");
     case "get_browser_state":
@@ -119,6 +120,8 @@ $("editTask").onclick = () => {
 };
 $("autoBrowser").onchange = () => {
   $("debugNotice").hidden = !$("autoBrowser").checked;
+  $("phiBrowser").disabled =
+    !$("autoBrowser").checked || $("phiBrowser").dataset.available !== "yes";
   resizeBar();
 };
 $("temporaryBrowser").onclick = async () => {

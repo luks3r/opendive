@@ -46,6 +46,7 @@ function createAgent(key, cua, options) {
           undefined,
           options.bound,
           options.autoBrowser,
+          options.phiBrowser,
         ),
   });
 }

@@ -624,6 +624,22 @@ function batchOptions(args, tools, foreground) {
   args.observe = { include_screenshot: false, max_elements: 80, since: null };
 }
 function browserOptions(name, args, browser) {
+  if (name === "phi_tab") {
+    if (
+      !browser?.access?.phi ||
+      Object.keys(args).some(
+        (k) => !Object.hasOwn(web.phiTab.parameters.properties, k),
+      ) ||
+      !args.target_id ||
+      !args.tab_id
+    )
+      throw Error("Use a bound Phi tab.");
+    if (args.action === "back" && args.url === undefined) return;
+    if (args.action !== "open") throw Error("Use open or back.");
+    if (!require("./websites").publicPage(args.url))
+      throw Error("Use a public HTTPS URL.");
+    return;
+  }
   if (browser && Object.hasOwn(web.fields, name)) {
     const allowed = [
       ...web.fields[name],
@@ -676,20 +692,7 @@ function browserOptions(name, args, browser) {
     return;
   }
   if (name === "browser_navigate") {
-    let url;
-    if (browser && typeof args.url === "string" && args.url.length <= 2048) {
-      try {
-        url = new URL(args.url);
-      } catch {}
-      if (
-        url?.protocol === "https:" &&
-        !url.username &&
-        !url.password &&
-        !url.port &&
-        require("./websites").website(url.origin)
-      )
-        return;
-    }
+    if (browser && require("./websites").publicPage(args.url)) return;
     if (
       typeof args.url !== "string" ||
       !args.url.startsWith("https://") ||
@@ -741,7 +744,7 @@ async function modelTool(
       ? await cua.browserTools()
       : await cua.connect();
   const available = (n) =>
-    tools.has(n) &&
+    (n === "phi_tab" ? !!browser?.access?.phi : tools.has(n)) &&
     !retired.has(n) &&
     (browser || !Object.hasOwn(web.fields, n)) &&
     (!studioOnly.has(n) || (browser?.choose && web.files(n)));

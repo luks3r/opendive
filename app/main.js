@@ -224,6 +224,11 @@ const cua = new Cua(
   () => config,
 );
 const web = require("./browser");
+const phi = require("./phi");
+const allowPhi = () =>
+  config.autoBrowser === true &&
+  !!phi.cli &&
+  (config.phiBrowser ?? phi.enabled) === true;
 const browserAccess = new web.Access(
   cua,
   () =>
@@ -233,6 +238,7 @@ const browserAccess = new web.Access(
       ),
     ),
   tr,
+  allowPhi,
 );
 let temporaryBrowser, preparingBrowser;
 const studio = require("./studio-main")(
@@ -341,10 +347,9 @@ async function chooseBrowserFiles(name, signal) {
     : { destination_root: fs.realpathSync(result.filePaths[0]) };
 }
 function browserStep(step) {
-  return (
-    step?.action === "cua" &&
-    Object.hasOwn(web.fields, parseTool(step.text).tool)
-  );
+  if (step?.action !== "cua") return false;
+  const { tool } = parseTool(step.text);
+  return Object.hasOwn(web.fields, tool) || tool === "phi_tab";
 }
 function showStep(entry) {
   // Instant local commands don't need an extra row between two paints.
@@ -1074,6 +1079,9 @@ function settings() {
     apiVoice: replyVoice(config, "api"),
     driverAvailable: cua.available,
     autoBrowser: config.autoBrowser === true,
+    phiAvailable: !!phi.cli,
+    phiBrowser: allowPhi(),
+    phiSupported: mac,
     liveVideo: config.liveVideo === true,
     liveReference: config.liveReference === true,
     reviewMode: config.reviewMode || "all",
@@ -2019,12 +2027,14 @@ async function executeNative(step, batch, signal, target, desktopReview) {
       : undefined;
   const directInput =
     !browser && !target && !desktopReview && !readOnlyTool(step);
+  const visiblePhi = !!browser?.access?.phi && !readOnlyTool(step);
   if (directInput && guard.awaitingScreen)
     return "Skipped. Inspect the next screen before continuing.";
   if (!desktopReview) {
     const interrupted = userActive;
     disarm();
-    if (directInput && interrupted) throw new InputPause(keyboardBusy);
+    if ((directInput || visiblePhi) && interrupted)
+      throw new InputPause(keyboardBusy);
     batch.entry = journal.step(step);
     if (!readOnlyTool(step)) recovery.assertFresh(step);
     showStep(batch.entry);
@@ -2051,7 +2061,7 @@ async function executeNative(step, batch, signal, target, desktopReview) {
         await workspace.confirmTarget(cua, target, signal);
       // An identified Cua target needs no desktop cursor or focus handoff.
       // Foreground input must still yield to physical keys and drags.
-      if (directInput) {
+      if (directInput || visiblePhi) {
         if (driver.mouseDown?.()) throw new InputPause(mouseHeld);
         if (driver.typing?.()) throw new InputPause(keyboardBusy);
       }
@@ -2077,7 +2087,7 @@ async function executeNative(step, batch, signal, target, desktopReview) {
   );
   signal.throwIfAborted();
   if (entry.state === "Dispatching") entry.state = "Sent";
-  if ((entry.sequence || directInput) && !target) {
+  if ((entry.sequence || directInput || visiblePhi) && !target) {
     guard.invalidate();
     guard.unverified = entry.state === "Unconfirmed";
   }
@@ -2605,6 +2615,7 @@ function connect() {
     annotate,
     bound: bound?.browser ? "browser" : !!bound,
     autoBrowser,
+    phiBrowser: autoBrowser && allowPhi(),
     canReconnect: () =>
       voice && !busy && !reviewing() && !journal.active && !guard.resultPending,
     connectionStatus: (text) => status(tr(text)),
@@ -2656,6 +2667,7 @@ function connect() {
         ? workspace.instructions(bound, config.reviewMode)
         : !guide && guideFor(config.reviewMode, nativeDesktop),
       autoBrowser && web.guidance,
+      autoBrowser && allowPhi() && phi.hint,
       languageInstructions(config.language),
       config.preferences,
       appNotes.context(config, bound),
@@ -2871,7 +2883,7 @@ setupHandler("save", (event, prefs) => {
   config = next;
   stop();
   talk.enable(config.holdToTalk);
-  if (!config.autoBrowser) void browserAccess.close();
+  if (!config.autoBrowser || browserAccess.phi) void browserAccess.close();
   return settings();
 });
 ipcMain.on(

@@ -1,20 +1,44 @@
-# Experimental visible Phi control
+# Visible Phi Browser on macOS
 
-For Apple silicon macOS, Phi Browser 2.9+ and @phibrowser/cli 0.5.0.
-Quit other OpenDive instances. In the source checkout run
+This experimental backend uses the selected HTTPS tab of one visible, ordinary Phi window. It does not create an agent Space or a shadow window. Tested against the command surface of Phi 2.21.0 and Phi CLI 0.5.0 on Apple silicon. Live desktop and speech verification are still pending.
+
+## Setup
+
+Install Phi Browser and the CLI, then start OpenDive from the checkout.
 
 ```sh
-npm install -g @phibrowser/cli@0.5.0
+brew install phibrowser/tap/phi-cli
+phi --version
 npm ci
 npm run driver
-phi space-list
-OPENDIVE_PHI_CLI="$(command -v phi)" npm start
+npm start
 ```
 
-Use a trusted absolute CLI path. In Phi allow agent access to your Spaces and review the CLI permission prompt yourself. Keep just one ordinary Phi window open with a public HTTPS page selected. In OpenDive enable Settings → Workspace → Connect my browser automatically. Use Drive with a native tool-calling model. Leave OPENDIVE_PHI_CLI unset to disable this experiment.
+OpenDive looks for an executable at `/opt/homebrew/bin/phi` and `/usr/local/bin/phi` on startup. For a different installation, set `OPENDIVE_PHI_CLI` to a trusted absolute executable path. An invalid override disables discovery. A valid override preserves opt-in for existing installations without a saved Phi preference.
 
-Try saying “Read the links in my visible Phi tab, scroll the page down 550 pixels and tell me what changed.” Check the tool history for get_browser_state, browser_pointer and a fresh read. A simple direct scroll command may use the built-in desktop shortcut instead. Inspect the screen to verify movement. A dispatched wheel event does not guarantee content moved.
+1. In Phi, review Settings → Developer → Allow agents to operate your Spaces. Respond to Phi permission prompts yourself. Leave one regular window open on a nonsensitive HTTPS page.
+2. In OpenDive, select a provider with native tools, then enable **Connect my browser automatically** and **Use visible Phi Browser** in Settings → Workspace. Save. Changing provider resets these permissions.
+3. Use Drive with automatic language selection or Russian. Try “Полистай эту ленту, найди два интересных поста и открой их в отдельных вкладках”. Interrupt using OpenDive’s normal Stop control. Short local commands such as “scroll down” may still take the desktop shortcut.
 
-Only the current tab map and vertical page scroll use Phi. Other gestures use normal desktop controls. The map can include offscreen items and is sent to your selected model. Use a test page without sensitive data. Window and tab checks are separate CLI calls. Avoid switching tabs during a gesture because there is a race between inspection and input. Rebind after navigation. A refusal stops the browser path for that request.
+Page controls, prose (including offscreen content) and sampled text go to your selected model alongside the existing desktop observations. Avoid private pages. Other tabs are checked locally for duplicates. No credentials, storage or arbitrary script tools are exposed to the model.
 
-Run `node --test scripts/check-phi.js` for simulated checks. Live macOS and voice verification is pending.
+## Operation
+
+OpenDive binds the native PID and window number separately from Phi’s Space and window IDs. It checks the selected tab with `userFocus()` and requires both active and attached flags before acting. A mismatch or permission failure stops the binding. Checks and input are separate browser calls, so avoid switching tabs mid-action. Stopping cannot undo input already sent.
+
+Each step runs one fixed `phi script` on stdin. The CLI loads the helpers shipped with the browser. The script uses `enterContext({kind:"user", space, window, create:false})` for the pinned window. This combines checks, input and readback on one connection without keeping a privileged worker alive between requests. A persistent connection could reduce startup time, but would need separate lifecycle, revocation and cancellation handling. No latency measurements are available yet.
+
+- Read with `get_browser_state`. Use a query to narrow the bounded control list or prose. Read again before each new action.
+- Click an observed @ref or fill an empty field. Replacing existing text requires explicit `replace:true`. Use desktop observation for media and canvas.
+- Scroll a returned region by up to 1,200 vertical pixels. The adapter samples wheel targets, waits briefly for lazy loading and checks position and extent. A repeated stalled gesture is skipped. Small panels, frames, virtualized lists or slow loads may require a fresh read and visual inspection.
+- Navigate to a public HTTPS URL, go back with `phi_tab`, or open a new visible result tab. Use the returned tab ID. Existing tabs are never closed. Phi’s user-Space `switchTab` can attach without selecting the visible tab, so the backend does not use it to switch existing tabs.
+
+## Verification
+
+```sh
+node --test test/phi.test.js test/browser.test.js
+node scripts/check-phi.js --live
+node scripts/check-phi.js --live --scroll
+```
+
+The first command uses simulated windows and the actual generated runner script. The other commands require the local desktop driver and a selected test page. They run without a model and print counts and scroll geometry only. The last command sends one downward wheel gesture to the first region with room to scroll and verifies its position with a fresh read. Run it on a long page and again with a nested feed centered in the viewport. Check visually that the intended area moved. For a voice check, interrupt a Russian feed request during scrolling, confirm input stops, then ask for a different search. Verify the original tab remains open.

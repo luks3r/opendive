@@ -24,6 +24,24 @@ function website(value) {
     return;
   return { action: "visit", text: "https://" + host + "/" };
 }
+// A bound tab may navigate to a path, subject to the same origin policy.
+function publicPage(value) {
+  if (typeof value !== "string" || value.length > 2048) return;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return;
+  }
+  if (
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    website(url.origin)
+  )
+    return url.href;
+}
 // An explicit navigation command carries its own destination. Product
 // names and natural language requests are for the connected model.
 function webCommand(text) {
@@ -49,4 +67,4 @@ async function openWebsite(
   } else await external(url);
   signal.throwIfAborted();
 }
-module.exports = { website, webCommand, openWebsite };
+module.exports = { publicPage, website, webCommand, openWebsite };

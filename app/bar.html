@@ -626,6 +626,20 @@
                 or Chromium and accept the browser’s debugging prompt. Page data
                 goes to your model. Use only on a trusted computer.
               </p>
+              <div id="phiOptions" hidden>
+                <label class="row" for="phiBrowser"
+                  >Use visible Phi Browser<input
+                    type="checkbox"
+                    id="phiBrowser"
+                    aria-describedby="phiHint"
+                /></label>
+                <p id="phiHint">
+                  Phi CLI reads the selected tab and sends page data to your
+                  model. Keep one regular Phi window open. Approve access in Phi
+                  yourself.
+                </p>
+                <p id="phiMissing">Install Phi CLI and restart OpenDive.</p>
+              </div>
               <p id="debugNotice" hidden>
                 Remote debugging exposes open pages, cookies and storage to
                 local processes. It can stay on after disconnecting. Turn it off

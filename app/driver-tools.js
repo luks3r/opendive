@@ -215,6 +215,7 @@ function catalog(
   budget = 1500,
   bound = false,
   autoBrowser = false,
+  phiBrowser = false,
 ) {
   if (!cua.available) return Promise.resolve(bound ? [] : [tool]);
   // A cold or unavailable driver shouldn't hold up the voice connection.
@@ -227,9 +228,17 @@ function catalog(
       ? cua.browserTools().catch(() => new Map())
       : undefined;
   const ready = Promise.all([cua.discovery ?? connection, tabs])
-    .then(([tools, tabTools]) =>
-      definitions(tools, live, bound, autoBrowser, tabTools),
-    )
+    .then(([tools, tabTools]) => {
+      const list = definitions(tools, live, bound, autoBrowser, tabTools);
+      if (
+        phiBrowser === true &&
+        autoBrowser === true &&
+        !bound &&
+        list.some((t) => t.name === "get_browser_state")
+      )
+        list.push(require("./browser").phiTab);
+      return list;
+    })
     .catch(() => (bound ? [] : [tool]))
     .then((tools) => (latest = tools));
   if (bound) return ready;

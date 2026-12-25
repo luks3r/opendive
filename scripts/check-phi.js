@@ -1,95 +1,78 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
+// Explicit, local-only smoke test. Never log page text, URLs or user tab IDs.
+const { join } = require("node:path");
+const { Cua } = require("../app/cua");
 const phi = require("../app/phi");
 const { Access } = require("../app/browser");
-const win = { pid: 7, window_id: 33, app_name: "Phi Browser" };
 
-function fixture() {
-  const state = { ids: [42], tab: "a", sent: [], windows: [win] };
-  state.desktop = { call: async () => ({ windows: state.windows }) };
-  state.run = async (args) => {
-    if (args[0] === "space-list")
-      return JSON.stringify([{ windowIds: state.ids }]);
-    assert.deepEqual(args.slice(0, 2), ["--window-id", "42"]);
-    if (args[2] === "tabs")
-      return JSON.stringify([
-        { current: true, targetId: state.tab, url: "https://example.org/" },
-      ]);
-    if (args[2] === "snapshot") return "@1 link Alpha\n@2 link Beta";
-    assert.equal(args[2], "scroll");
-    state.sent.push(args);
-  };
-  return state;
-}
-async function ready() {
-  const f = fixture();
-  f.signal = new AbortController().signal;
-  const session = await phi.bind(f.desktop, win, f.signal, f.run);
-  const target = { target_id: session.result.target_id, tab_id: "a" };
-  const page = await session.call(
-    "get_browser_state",
-    { ...target, query: "beta" },
-    f.signal,
-  );
-  assert.equal(page.snapshot, "@2 link Beta");
-  f.scroll = (extra = {}) =>
-    session.call(
-      "browser_pointer",
-      { ...target, ref: page.ref, action: "scroll", delta_y: 550, ...extra },
-      f.signal,
-    );
-  return f;
-}
-test("pin the Phi window and consume the page ref once", async () => {
-  const f = await ready();
-  await f.scroll();
-  await assert.rejects(f.scroll());
-  assert.deepEqual(f.sent, [
-    ["--window-id", "42", "scroll", "--dy", "550", "--quiet"],
-  ]);
-});
-for (const [label, change] of Object.entries({
-  "tab switch": { tab: "b" },
-  "second window": { ids: [42, 43] },
-  "native window closed": { windows: [] },
-  "different Phi window": { ids: [88] },
-}))
-  test(label, async () => {
-    const f = await ready();
-    Object.assign(f, change);
-    await assert.rejects(f.scroll());
-    assert.equal(f.sent.length, 0);
-  });
-test("reject arbitrary arguments and wrong targets", async () => {
-  for (const extra of [
-    { delta_y: "-1; exit" },
-    { tab_id: "b" },
-    { action: "drag" },
-  ]) {
-    const f = await ready();
-    await assert.rejects(f.scroll(extra));
-    assert.equal(f.sent.length, 0);
+async function main() {
+  if (!process.argv.includes("--live")) {
+    require("../test/phi.test");
+    return;
   }
-});
-test("desktop routing stops on refusal without falling back to Cua", async (t) => {
-  const f = fixture();
-  t.mock.method(phi, "bind", async () => {
-    throw Error("permission denied");
-  });
-  const old = phi.enabled;
-  t.after(() => {
-    phi.enabled = old;
-  });
-  phi.enabled = true;
-  const access = new Access(f.desktop);
-  const signal = new AbortController().signal;
-  await assert.rejects(
-    access.call("get_browser_state", win, signal),
-    /permission denied/,
+  if (!phi.cli) throw Error("Phi CLI unavailable.");
+  const desktop = new Cua(
+    join(__dirname, "../vendor", process.platform + "-" + process.arch),
+    join(__dirname, "../packaging/cua/sunset.cua-theme"),
   );
-  await assert.rejects(
-    access.call("get_browser_state", win, signal),
-    /refused/,
-  );
-  assert.equal(phi.bind.mock.callCount(), 1);
+  const access = new Access(desktop, null, undefined, () => true);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([
+    controller.signal,
+    AbortSignal.timeout(60000),
+  ]);
+  process.once("SIGINT", () => controller.abort());
+  try {
+    const { windows } = await desktop.call(
+      "list_windows",
+      { on_screen_only: true },
+      signal,
+    );
+    const candidates = windows.filter(
+      (w) =>
+        phi.matches(w.app_name) && !w.minimized && w.is_on_screen !== false,
+    );
+    if (candidates.length !== 1)
+      throw Error("Expected one visible Phi window.");
+    const { pid, window_id } = candidates[0];
+    const { target_id, tabs } = await access.call(
+      "get_browser_state",
+      { pid, window_id },
+      signal,
+    );
+    const ids = { target_id, tab_id: tabs[0].tab_id };
+    const read = () => access.call("get_browser_state", ids, signal);
+    const view = await read();
+    console.log("Visible Phi tab bound", {
+      controls: view.controls.length,
+      regions: view.regions.map(({ x, y, top, max }) => ({ x, y, top, max })),
+    });
+    if (!process.argv.includes("--scroll")) return;
+    const region = view.regions.find((r) => r.top < r.max);
+    if (!region) throw Error("No region with room to scroll down.");
+    const result = await access.call(
+      "browser_pointer",
+      { ...ids, action: "scroll", ref: region.ref, delta_y: 420 },
+      signal,
+    );
+    const next = await read();
+    if (
+      !result.changed ||
+      !next.regions.some(
+        (r) =>
+          r.x === region.x &&
+          r.y === region.y &&
+          r.name === region.name &&
+          r.top > region.top,
+      )
+    )
+      throw Error("Scroll not verified. No retry.");
+    console.log("Scroll verified on a fresh read.");
+  } finally {
+    await access.close();
+    await desktop.close();
+  }
+}
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
 });
