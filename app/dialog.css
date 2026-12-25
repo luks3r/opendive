@@ -1,3 +1,4 @@
+#dialogGrip,
 #dialogHead,
 #dialogStage,
 #dialogFoot,
@@ -277,5 +278,133 @@ main.dialogMode:has(#settings[hidden]):has(#command:not(.folded, [hidden])) {
       #voiceNotice[hidden]
     ):has(#whisperHelp[hidden]) {
     display: none;
+  }
+
+  position: relative;
+  #dialogGrip {
+    display: block;
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    z-index: 3;
+    cursor: nwse-resize;
+    padding: 3px 6px 6px 3px;
+    width: 24px;
+    height: 24px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    touch-action: none;
+  }
+  #dialogGrip svg {
+    pointer-events: none;
+    width: 15px;
+    height: 15px;
+    display: block;
+  }
+  #dialogGrip:hover {
+    color: var(--accent);
+  }
+  #dialogExpand[aria-expanded="true"] {
+    background: var(--tint);
+    color: var(--accent);
+  }
+  &.mini {
+    border-radius: 19px;
+    overflow-y: auto;
+    &.autoHeight {
+      height: auto;
+    }
+    #dialogHead {
+      padding: 5px 10px 1px 13px;
+      border: 0;
+      gap: 2px;
+    }
+    #dialogHead button {
+      padding: 6px;
+      min-height: 26px;
+    }
+    #dialogHead svg {
+      width: 16px;
+      height: 16px;
+    }
+    #dialogBrand {
+      font-size: 13px;
+      letter-spacing: -0.15px;
+      min-width: 0;
+      gap: 6px;
+    }
+    #dialogBrand svg {
+      width: 23px;
+      height: 23px;
+      flex: none;
+    }
+    #dialogBrand span {
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &.listeningNow #dialogBrand span {
+      color: var(--accent);
+    }
+    #dialogClear,
+    #dialogIntro,
+    #dialogFoot,
+    #controlDeck,
+    #dialogLatest,
+    article:not(.interrupted) .dialogBy,
+    article:not(:last-child) {
+      display: none;
+    }
+    #dialogStage {
+      flex: 1 0 auto;
+    }
+    &.autoHeight #dialogStage {
+      max-height: 168px;
+    }
+    &:not(.autoHeight) #dialogStage {
+      flex: 1 1 36px;
+    }
+    #dialogScroll {
+      min-height: 0;
+    }
+    #dialogMessages {
+      padding: 6px 16px;
+      font: 14px/1.45 system-ui;
+    }
+    article + article {
+      margin: 0;
+    }
+    .dialogUser {
+      margin: 0;
+      max-width: 100%;
+    }
+    .dialogUser div:last-child {
+      background: none;
+      padding: 0;
+    }
+    #command {
+      padding: 3px 6px 3px 12px;
+      min-height: 42px;
+      border-radius: 14px;
+      margin: 6px 16px 12px 10px;
+    }
+    #prompt {
+      font-size: 14px;
+      max-height: 64px;
+    }
+    #command :is(#go, #stop, #micToggle) {
+      width: 32px;
+      height: 32px;
+      padding: 5px;
+    }
+    #command svg {
+      width: 17px;
+      height: 17px;
+    }
+    #response {
+      max-height: 140px;
+    }
   }
 }

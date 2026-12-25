@@ -64,7 +64,12 @@ function resizeBar() {
   }
   // Progress messages often alternate between one and two lines. Keep the
   // working window stable and only grow it when more content needs space.
-  if (busy && settings.hidden && !folded) {
+  if (
+    busy &&
+    settings.hidden &&
+    !folded &&
+    !panel.classList.contains("dialogMode")
+  ) {
     workingHeight = Math.max(workingHeight, height);
     height = workingHeight;
   } else workingHeight = 0;
@@ -75,6 +80,7 @@ function resizeBar() {
     !settings.hidden,
     folded,
     !settings.hidden && settings.classList.contains("workspace"),
+    panel.classList.contains("dialogMode") ? threadView.size() : undefined,
   );
 }
 const barObserver = new ResizeObserver(resizeBar);

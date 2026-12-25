@@ -1211,42 +1211,28 @@ setupHandler("testScreen", async (event) => {
   return true;
 });
 const layout = new BarBounds();
-let dialogSize;
+let dialogSize = { width: 390, height: 132 };
 let showingSettings = false,
   foldedBar = false;
 function position(height) {
   const bounds = bar.getBounds();
-  if (dialogBuild) {
-    const expanded = !showingSettings && !foldedBar;
-    if (bar.isResizable() !== expanded) {
-      if (!expanded)
-        dialogSize = { width: bounds.width, height: bounds.height };
-      bar.setMinimumSize(expanded ? 420 : 0, expanded ? 520 : 0);
-      bar.setResizable(expanded);
-    }
-    if (expanded) {
-      const area = screen.getDisplayMatching(bounds).workArea;
-      const { width: w, height: h } = dialogSize || bounds;
-      const width = Math.min(w, area.width),
-        height = Math.min(h, area.height);
-      const x = Math.min(
-        area.x + area.width - width,
-        Math.max(area.x, bounds.x),
-      );
-      const y = Math.min(
-        area.y + area.height - height,
-        Math.max(area.y, bounds.y),
-      );
-      dialogSize = null;
-      if (
-        width !== bounds.width ||
-        height !== bounds.height ||
-        x !== bounds.x ||
-        y !== bounds.y
-      )
-        bar.setBounds({ width, height, x, y });
-      return;
-    }
+  if (dialogBuild && !showingSettings && !foldedBar) {
+    const area = screen.getDisplayMatching(bounds).workArea;
+    const width = Math.min(area.width, dialogSize.width);
+    const height = Math.min(area.height, dialogSize.height);
+    const x = Math.min(area.x + area.width - width, Math.max(area.x, bounds.x));
+    const y = Math.min(
+      area.y + area.height - height,
+      Math.max(area.y, bounds.y),
+    );
+    if (
+      width !== bounds.width ||
+      height !== bounds.height ||
+      x !== bounds.x ||
+      y !== bounds.y
+    )
+      bar.setBounds({ width, height, x, y });
+    return;
   }
   const next = layout.fit(screen, bounds, height, showingSettings, foldedBar);
   if (Object.keys(next).some((key) => next[key] !== bounds[key]))
@@ -2947,7 +2933,7 @@ setupHandler("save", (event, prefs) => {
 });
 ipcMain.on(
   "resize",
-  (event, height, settings, folded = false, wide = false) => {
+  (event, height, settings, folded = false, wide = false, size) => {
     if (
       !bar ||
       bar.isDestroyed() ||
@@ -2956,6 +2942,19 @@ ipcMain.on(
       typeof settings !== "boolean"
     )
       return;
+    if (
+      dialogBuild &&
+      !settings &&
+      !folded &&
+      fromBar(event) &&
+      Number.isFinite(size?.width) &&
+      (size.height === null || Number.isFinite(size.height))
+    ) {
+      dialogSize = {
+        width: Math.max(330, Math.round(size.width)),
+        height: Math.max(104, Math.round(size.height ?? height)),
+      };
+    }
     showingSettings = settings && wide === true ? "workspace" : settings;
     foldedBar = folded === true;
     if (showingSettings || !foldedBar) visuals?.clearCaption();
@@ -3804,15 +3803,10 @@ else
       });
     if (dialogBuild) {
       const area = primary().workArea;
-      const width = Math.min(560, area.width),
-        height = Math.min(766, area.height - 24);
-      bar.setResizable(true);
-      bar.setMinimumSize(420, 520);
       bar.setBounds({
-        width,
-        height,
-        x: area.x + area.width - width - 16,
-        y: area.y + Math.round((area.height - height) / 2),
+        ...dialogSize,
+        x: area.x + area.width - dialogSize.width - 40,
+        y: area.y + 48,
       });
     } else
       bar.setBounds(layout.place(primary().workArea, null, compact.height));

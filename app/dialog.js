@@ -6,6 +6,76 @@ const threadView = (() => {
   let draft,
     reply,
     follow = true;
+  const expand = $("dialogExpand"),
+    grip = $("dialogGrip");
+  let full = false;
+  const sizes = [{}, {}];
+  function size() {
+    const saved = sizes[Number(full)];
+    return {
+      width: saved.width ?? (full ? 490 : 390),
+      height: saved.height ?? (full ? 580 : null),
+    };
+  }
+  function layoutDialog() {
+    panel.classList.toggle("mini", !full);
+    panel.classList.toggle("autoHeight", size().height === null);
+    expand.title = full
+      ? "Вернуться к мини-панели"
+      : "Открыть переписку и управление";
+    expand.setAttribute("aria-label", expand.title);
+    expand.setAttribute("aria-expanded", String(full));
+    resizeBar();
+  }
+  expand.onclick = () => {
+    full = !full;
+    paint();
+    layoutDialog();
+    follow = true;
+    bottom();
+  };
+  function resize(width, height) {
+    sizes[Number(full)] = {
+      width: Math.max(full ? 420 : 330, width),
+      height: Math.max(full ? 380 : 132, height),
+    };
+    layoutDialog();
+  }
+  grip.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    const { pointerId } = e;
+    const x = window.screenX + e.clientX,
+      y = window.screenY + e.clientY;
+    const { innerWidth: w, innerHeight: h } = window;
+    grip.setPointerCapture(pointerId);
+    grip.onpointermove = (move) => {
+      if (grip.hasPointerCapture(pointerId))
+        resize(
+          w + window.screenX + move.clientX - x,
+          h + window.screenY + move.clientY - y,
+        );
+    };
+  };
+  grip.onlostpointercapture = () => {
+    grip.onpointermove = null;
+  };
+  grip.ondblclick = () => {
+    sizes[Number(full)] = {};
+    layoutDialog();
+  };
+  grip.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") return grip.ondblclick();
+    const delta = {
+      ArrowLeft: [-20, 0],
+      ArrowRight: [20, 0],
+      ArrowUp: [0, -20],
+      ArrowDown: [0, 20],
+    }[e.key];
+    if (delta) {
+      e.preventDefault();
+      resize(innerWidth + delta[0], innerHeight + delta[1]);
+    }
+  };
   const bottom = () => {
     scroll.scrollTop = scroll.scrollHeight;
   };
@@ -46,7 +116,7 @@ const threadView = (() => {
   function start() {
     panel.classList.add("dialogMode");
     document.title = "OpenDive Dialog";
-    $("dialogBrand").querySelector("span").textContent = "Dialog";
+    layoutDialog();
     intro.querySelector("h1").textContent = prefs.onboarded
       ? "Что посмотрим?"
       : "Проверим голос?";
@@ -79,6 +149,18 @@ const threadView = (() => {
                   ? "Слушаю"
                   : "Подключаю микрофон…"
               : "Микрофон выключен";
+    const brand = $("dialogBrand").querySelector("span");
+    brand.textContent = full
+      ? "Dialog"
+      : voice || busy || draft || reply
+        ? state
+        : prefs.onboarded
+          ? $("modeLabel").textContent
+          : "Только на этом Mac";
+    brand.title = voice ? $("sharingMode").textContent : brand.textContent;
+    panel.classList.toggle("listeningNow", listening);
+    if (!full && voice && prefs.onboarded)
+      brand.textContent = $("sharingMode").textContent;
     foot.querySelector("span").textContent = state;
     foot.querySelector("small").textContent = !prefs.onboarded
       ? "Только на этом Mac"
@@ -89,7 +171,7 @@ const threadView = (() => {
     $("dialogClear").disabled = !list.childElementCount || busy || !!draft;
     $("dialogGear").disabled = busy || !$("approval").hidden;
     $("dialogConnect").disabled = voice;
-    if (!listening && !intro.hidden) wave();
+    if (full && !listening && !intro.hidden) wave();
     if (!prefs.onboarded)
       input.placeholder = listening ? "Говорите…" : "Проверить микрофон";
   }
@@ -115,7 +197,10 @@ const threadView = (() => {
   function interrupt() {
     draft?.remove();
     draft = null;
-    if (reply) reply.firstChild.append(" · Прервано");
+    if (reply) {
+      reply.firstChild.append(" · Прервано");
+      reply.classList.add("interrupted");
+    }
     reply = null;
     intro.hidden = !!list.childElementCount;
   }
@@ -142,6 +227,7 @@ const threadView = (() => {
       case "previewReply":
       case "dialogReply":
         if (!text) return;
+        if (!reply && !full) scroll.scrollTop = 0;
         reply ??= article(false);
         renderReply(reply.lastChild, text, true);
         panel.classList.add("dialogAnswered");
@@ -150,15 +236,19 @@ const threadView = (() => {
       default:
         return;
     }
-    if (follow) bottom();
+    if (full) {
+      if (follow) bottom();
+    } else if (name === "partial" || name === "dialogUser") bottom();
+
     paint();
   }
   return {
+    size,
     start,
     paint,
     receive,
     level(levels) {
-      if (!intro.hidden) wave(Math.max(...levels));
+      if (full && !intro.hidden) wave(Math.max(...levels));
     },
   };
 })();

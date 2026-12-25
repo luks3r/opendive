@@ -29,17 +29,23 @@ app
   .whenReady()
   .then(async () => {
     const w = new BrowserWindow({
-      width: 560,
-      height: 766,
+      width: 390,
+      height: 132,
+      resizable: false,
       show: false,
       frame: false,
       transparent: true,
       webPreferences: {
+        backgroundThrottling: false,
         preload: path.resolve(__dirname, "../app/preload.js"),
         sandbox: true,
       },
     });
     const c = w.webContents;
+    ipcMain.on("resize", (_, h, settings, folded, wide, size) => {
+      if (!settings && !folded && size)
+        w.setSize(size.width, size.height ?? Math.max(104, h));
+    });
     const errors = [];
     c.on("console-message", (d) => {
       if (d.level === "error") {
@@ -54,7 +60,7 @@ app
         const file = path.join(dir, name + ".png");
         fs.writeFileSync(
           file,
-          (await c.capturePage()).resize({ width: 560 }).toPNG(),
+          (await c.capturePage()).resize({ width: w.getSize()[0] }).toPNG(),
         );
         console.log(file);
       }
@@ -69,10 +75,40 @@ app
         'input.readOnly && $("go").offsetWidth>0 && $("dialogHead").offsetWidth>0',
       ),
     );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+    await settle();
+    console.log("initial", w.getSize());
     await shot("intro");
+    assert(w.getSize()[1] < 150);
+    w.show();
+    w.focus();
+    const grip = await js(
+      '(()=>{const r=$("dialogGrip").getBoundingClientRect();return {x:Math.round(r.x+10),y:Math.round(r.y+10)}})()',
+    );
+    await settle();
+    c.debugger.attach();
+    const mouse = (type, x, y, buttons) =>
+      c.debugger.sendCommand("Input.dispatchMouseEvent", {
+        type,
+        x,
+        y,
+        button: "left",
+        buttons,
+        clickCount: 1,
+      });
+    await mouse("mousePressed", grip.x, grip.y, 1);
+    await mouse("mouseMoved", grip.x - 34, grip.y + 70, 1);
+    await settle();
+    await mouse("mouseReleased", grip.x - 34, grip.y + 70, 0);
+    c.debugger.detach();
+    console.log("dragged", w.getSize());
+    assert.deepEqual(w.getSize(), [356, 188]);
+    await js('$("dialogGrip").ondblclick()');
+    await settle();
     send("partial", "полистай");
     send("partial", "полистай ленту");
     send("dialogUser", "Полистай ленту и найди посты про архитектуру.");
+    await settle();
     assert.equal(await js('$("dialogMessages").childElementCount'), 1);
     await js("openSettings()");
     assert(await js('!$("settings").hidden && $("provider").value==="custom"'));
@@ -92,7 +128,16 @@ app
     send("status", answer);
     send("dialogReply", answer);
     send("busy", false);
+    await settle();
+    console.log("answer", w.getSize());
+    await shot("answer");
+    assert(await js('document.querySelector(".dialogUser").offsetHeight===0'));
     send("partial", "открой вторую и покажи");
+    await settle();
+    await shot("speech");
+    await js('$("dialogExpand").click()');
+    await settle();
+    assert.deepEqual(w.getSize(), [490, 580]);
     await js(
       "new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",
     );
@@ -102,7 +147,17 @@ app
       2,
     );
     send("cancel");
+    await settle();
     assert.equal(await js('$("dialogMessages").childElementCount'), 2);
+    await js('$("dialogExpand").click()');
+    send("dialogReply", "Длинный ответ. ".repeat(120));
+    await settle();
+    assert(w.getSize()[1] <= 300);
+    assert(
+      await js('$("dialogScroll").scrollHeight>$("dialogScroll").clientHeight'),
+    );
+
+    await js('$("dialogExpand").click()');
     await js(
       '$("dialogFold").click();$("expandBar").click();$("dialogClear").click()',
     );

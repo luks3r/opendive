@@ -34,7 +34,7 @@
               </linearGradient>
             </defs>
             <use href="#dialogLogo" /></svg
-          >OpenDive <span></span>
+          ><strong>OpenDive</strong><span></span>
         </div>
         <button
           id="dialogClear"
@@ -43,6 +43,15 @@
         >
           <svg viewBox="0 0 24 24">
             <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7" />
+          </svg>
+        </button>
+        <button
+          id="dialogExpand"
+          aria-expanded="false"
+          aria-controls="dialogMessages"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
           </svg>
         </button>
         <button id="dialogGear" title="Настройки" aria-label="Настройки">
@@ -77,6 +86,13 @@
       <div id="dialogFoot" data-i18n-skip>
         <i></i><span role="status"></span><small></small>
       </div>
+      <button
+        id="dialogGrip"
+        title="Потяните для изменения размера. Двойной щелчок — исходный размер"
+        aria-label="Изменить размер стрелками, клавиша ввода для сброса"
+      >
+        <svg viewBox="0 0 16 16"><path d="M4 13l9-9m-4 9 4-4" /></svg>
+      </button>
       <form id="command">
         <div id="sun" title="Drag to move OpenDive">
           <svg viewBox="0 0 128 128" role="img" aria-label="OpenDive">
