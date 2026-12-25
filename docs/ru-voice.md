@@ -39,3 +39,26 @@ OPENDIVE_RU_VOICE="$PWD/vendor/ru-voice" OPENDIVE_HEADPHONES=1 npm start
 ```sh
 OPENDIVE_RU_VOICE="$PWD/vendor/ru-voice" node --test test/ru-voice.test.js
 ```
+
+## OpenDive Dialog для Apple Silicon
+
+Локальная сборка для тестирования имеет собственный идентификатор `app.lukser.opendive.dialog` и отдельный профиль OpenDive Dialog. Обычная версия OpenDive и её ключи не копируются. Сборка не получает обновления основного приложения.
+
+На первом экране нажмите микрофон и разрешите доступ к нему. До подключения модели можно проверить расшифровку без управления компьютером. Нажмите стоп или Esc, затем «Подключить модель». Для встроенного русского распознавания выберите Custom Gateway, введите адрес совместимого API, модель и при необходимости ключ. Сборка запрашивает потоковые ответы (`stream: true`). После подключения провайдер может получать текст и снимки экрана. У других провайдеров сохраняются штатные способы голосового ввода. Проверяйте условия передачи данных при смене подключения.
+
+Ответы отображаются текстом. Микрофон не включается автоматически при запуске. Черновик речи обновляется на месте, новая речь прерывает задачу. В окне хранится до 80 реплик. Кнопка корзины очищает только отображаемую ленту, не меняет контекст модели и журнал действий. Сворачивание в панель не выключает микрофон.
+
+Для сборки после установки зависимостей и моделей по инструкции выше нужен сертификат Apple Development в связке ключей. Из корня репозитория выполните
+
+```sh
+uv pip install --python vendor/ru-voice/venv/bin/python pyinstaller==6.22.3
+PYINSTALLER_CONFIG_DIR="$PWD/vendor/pyi-cache" vendor/ru-voice/venv/bin/python -m PyInstaller \
+  --noconfirm --onedir --name ru-speech --specpath vendor --workpath vendor/pyi-build \
+  --distpath vendor/pyi-dist --collect-binaries sherpa_onnx app/ru-voice.py
+node scripts/start.js scripts/check-dialog.js
+node_modules/.bin/electron-builder --config packaging/dialog.cjs --mac --arm64 --dir --publish never
+codesign --verify --deep --strict --verbose "dist/mac-arm64/OpenDive Dialog.app"
+open "dist/mac-arm64/OpenDive Dialog.app"
+```
+
+Пересобирайте ru-speech после изменения Python-кода. Для локального запуска готового приложения установка Python и Whisper не требуется. Сборка предназначена для своего Mac и не проходит нотариальное заверение Apple.

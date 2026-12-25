@@ -104,6 +104,7 @@ class ChatCompletions {
         if (turn.signal.aborted || text === null) return;
         if (!text) return noTranscript(this);
         this.partial?.(text);
+        this.transcript?.(text);
         if (revision) text = revision(text);
         this.goalKnown?.(text);
         const workflow = this.workflow?.(text);
@@ -192,7 +193,9 @@ class ChatCompletions {
           },
           body: JSON.stringify({
             model: this.model,
-            ...(this.constructor.stream ? { stream: true } : {}),
+            ...(this.constructor.stream || this.streamReplies
+              ? { stream: true }
+              : {}),
             messages,
             tools: dialogue
               ? undefined

@@ -8,7 +8,11 @@ let spoken = "";
 let hint = defaultPrompt;
 function preview(text) {
   spoken = text?.trim().replace(/\s+/gu, " ") || "";
-  input.placeholder = spoken || hint;
+  input.placeholder = prefs?.dialogBuild
+    ? prefs.onboarded
+      ? "Напишите или скажите…"
+      : "Проверить микрофон"
+    : spoken || hint;
 }
 function clearPreview() {
   if (!input.value.trim()) input.value = "";
@@ -231,6 +235,7 @@ function refresh() {
   $("identity").classList.toggle("listening", voice);
   syncResponse();
   companion.paint();
+  if (prefs?.dialogBuild) threadView.paint();
 }
 function showApprovalReset(requested, saved) {
   if (requested !== "all" && saved === "all")
@@ -257,6 +262,8 @@ $("answer").addEventListener("click", (e) => {
 let whisperAttempt = 0,
   startErrorTimer;
 function status(text, whisperHelp = false, streaming = false) {
+  if (prefs?.dialogBuild && !streaming)
+    panel.classList.remove("dialogAnswered");
   if (text) clearTimeout(startErrorTimer);
   if (
     folded &&
@@ -465,6 +472,7 @@ async function startVoice(automatic) {
     meter.getByteFrequencyData(bins);
     const bars = $("micLevel").children;
     const levels = micBands(bins, meter.fftSize, meter.context.sampleRate);
+    if (prefs?.dialogBuild && !muted) threadView.level(levels);
     const power = muted || !listening ? 0 : Math.max(...levels) - 0.14;
     $("sun").style.transform = "scale(" + (1 + power * 0.13) + ")";
     for (let i = 0; i < bars.length; i++)
@@ -560,7 +568,7 @@ async function beginVoice(automatic = false) {
   clearTimeout(startErrorTimer);
   const requested = (starting = version);
   try {
-    if (!prefs?.onboarded) {
+    if (!prefs?.onboarded && !prefs?.dialogBuild) {
       await openSettings();
       return;
     }
@@ -706,6 +714,7 @@ dive.on("ui", async (name, data) => {
     refreshUpdateStatus();
     return;
   }
+  if (prefs?.dialogBuild) threadView.receive(name, data);
   switch (name) {
     case "setup":
       input.value = data;

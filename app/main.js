@@ -196,6 +196,11 @@ const relaunch =
   linux && require("./linux-startup").needsX11(process.env, process.argv);
 const providerEnv = relaunch ? {} : takeProviderEnvironment(process.env);
 const mac = process.platform === "darwin";
+const dialogBuild = mac && require("../package.json").dialogBuild === true;
+const ruVoice = dialogBuild
+  ? path.join(process.resourcesPath, "ru-voice")
+  : process.env.OPENDIVE_RU_VOICE;
+let micTest;
 const repairBundle =
   mac && app.isPackaged ? installedBundleId(process.execPath) : null;
 const repairedAccess = new Set();
@@ -918,7 +923,7 @@ const updates = new Updates({
     ui("updateProgress", text);
   },
 });
-setupHandler("checkUpdates", () => updates.check());
+setupHandler("checkUpdates", () => !dialogBuild && updates.check());
 // Like update checks, pointer tolerance is available without a provider.
 setupHandler("windowsBar", (event, key, enabled) => {
   if (
@@ -1028,6 +1033,7 @@ setupHandler("uiLanguage", (_, value) => {
   };
 });
 setupHandler("automaticUpdates", (_, enabled) => {
+  if (dialogBuild) return;
   const next = { ...config, automaticUpdates: enabled === true };
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
@@ -1050,7 +1056,7 @@ function settings() {
     packaged: app.isPackaged,
     windowsStore: !!process.windowsStore,
     automaticUpdates: !!config.automaticUpdates,
-    provider: provider(),
+    provider: dialogBuild && !config.onboarded ? "custom" : provider(),
     uiLanguage: uiLanguageCode(config.uiLanguage),
     locale,
     messages: messagesFor(locale),
@@ -1082,7 +1088,8 @@ function settings() {
     phiAvailable: !!phi.cli,
     phiBrowser: allowPhi(),
     phiSupported: mac,
-    ruVoice: !!process.env.OPENDIVE_RU_VOICE,
+    dialogBuild,
+    ruVoice: !!ruVoice,
     liveVideo: config.liveVideo === true,
     liveReference: config.liveReference === true,
     reviewMode: config.reviewMode || "all",
@@ -1204,10 +1211,43 @@ setupHandler("testScreen", async (event) => {
   return true;
 });
 const layout = new BarBounds();
+let dialogSize;
 let showingSettings = false,
   foldedBar = false;
 function position(height) {
   const bounds = bar.getBounds();
+  if (dialogBuild) {
+    const expanded = !showingSettings && !foldedBar;
+    if (bar.isResizable() !== expanded) {
+      if (!expanded)
+        dialogSize = { width: bounds.width, height: bounds.height };
+      bar.setMinimumSize(expanded ? 420 : 0, expanded ? 520 : 0);
+      bar.setResizable(expanded);
+    }
+    if (expanded) {
+      const area = screen.getDisplayMatching(bounds).workArea;
+      const { width: w, height: h } = dialogSize || bounds;
+      const width = Math.min(w, area.width),
+        height = Math.min(h, area.height);
+      const x = Math.min(
+        area.x + area.width - width,
+        Math.max(area.x, bounds.x),
+      );
+      const y = Math.min(
+        area.y + area.height - height,
+        Math.max(area.y, bounds.y),
+      );
+      dialogSize = null;
+      if (
+        width !== bounds.width ||
+        height !== bounds.height ||
+        x !== bounds.x ||
+        y !== bounds.y
+      )
+        bar.setBounds({ width, height, x, y });
+      return;
+    }
+  }
   const next = layout.fit(screen, bounds, height, showingSettings, foldedBar);
   if (Object.keys(next).some((key) => next[key] !== bounds[key]))
     bar.setBounds(next);
@@ -1270,8 +1310,8 @@ function refreshTray() {
     },
     {
       label: tr("Check for Updates…"),
-      visible: !waylandOnly,
-      click: () => updates.check(),
+      visible: !waylandOnly && !dialogBuild,
+      click: () => !dialogBuild && updates.check(),
     },
     { type: "separator" },
     {
@@ -1413,6 +1453,7 @@ ipcMain.on("silenceReader", (event) => {
 });
 function readAnswer(raw, mode) {
   if (
+    dialogBuild ||
     !mode ||
     mode !== provider() ||
     config.speakReplies === false ||
@@ -1474,6 +1515,8 @@ function cancel() {
 }
 let broadcast;
 function stop(message = "", disconnected = false) {
+  micTest?.close();
+  micTest = null;
   broadcast?.controller.abort();
   broadcast = null;
   preparingBrowser?.abort();
@@ -1579,6 +1622,7 @@ function finish(message, replyProvider, outcome) {
   disarm();
   busy = false;
   replies.status(message);
+  if (dialogBuild && message) ui("dialogReply", message);
   if (accepted && replyProvider && !notice && !broadcast?.task)
     visuals?.caption(message);
   else visuals?.clearCaption();
@@ -2646,7 +2690,8 @@ function connect() {
     ...(mode === "custom"
       ? {
           baseUrl: config.customBaseUrl,
-          ruVoice: process.env.OPENDIVE_RU_VOICE,
+          streamReplies: dialogBuild,
+          ruVoice,
         }
       : {}),
     speed: config.speed,
@@ -2655,8 +2700,11 @@ function connect() {
     localVoice: mode === "chatgpt" && !!config.localVoice,
     language: languageCode(config.language),
     replyVoice:
-      config.speakReplies !== false ? replyVoice(config, mode) : undefined,
+      !dialogBuild && config.speakReplies !== false
+        ? replyVoice(config, mode)
+        : undefined,
     speaker:
+      !dialogBuild &&
       config.speakReplies !== false &&
       ["api", "gemini", "routerlive"].includes(mode)
         ? (data) => {
@@ -2733,6 +2781,7 @@ function connect() {
       return revision;
     },
     partial: (text) => ui("partial", text),
+    transcript: dialogBuild ? (text) => ui("dialogUser", text) : undefined,
     numbers: (text) => {
       if (bound) return;
       const command = numberCommand(text, numbers.active, config.language);
@@ -2873,6 +2922,10 @@ setupHandler("getKey", (_, id) => {
 setupHandler("save", (event, prefs) => {
   if (!fromBar(event)) throw Error("Invalid sender");
   const next = saveConfig(config, prefs, safeStorage, providerEnv);
+  if (dialogBuild) {
+    next.autoListen = false;
+    next.speakReplies = false;
+  }
   next.holdToTalk = !!driver.talkHeld && !mcpMode && prefs.holdToTalk === true;
   next.appNotes = appNotes.save(config, next, prefs.appNotes);
   if (prefs.provider === "openrouter") {
@@ -2927,6 +2980,7 @@ ipcMain.on("hide", () => {
 });
 ipcMain.on("audio", (event, bytes) => {
   if (!voice || !fromBar(event)) return;
+  if (micTest) return micTest.push(bytes);
   if (reviewing()) spokenApproval?.audio(bytes);
   else live?.audio(bytes);
 });
@@ -3040,7 +3094,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
     ].includes(provider()) ||
       (provider() === "openrouter" && !config.routerAudio) ||
       (provider() === "chatgpt" && config.localVoice)) &&
-    !(provider() === "custom" && process.env.OPENDIVE_RU_VOICE) &&
+    !(provider() === "custom" && ruVoice) &&
     !whisperLanguage(config.language)
   )
     throw Error(
@@ -3054,6 +3108,34 @@ ipcMain.handle("voice", async (event, automatic = false) => {
       automatic ? null : openMicrophone,
     );
   if (requested !== epoch) return;
+  // Before setup, the microphone only feeds the local transcript. No model,
+  // desktop driver, screen capture, shortcuts or assistant tools are connected.
+  if (dialogBuild && !config.onboarded) {
+    if (automatic || busy || micTest || live || reviewing()) return;
+    const RussianSpeech = require("./ru-voice");
+    const worker = (micTest = new RussianSpeech({
+      cancel() {},
+      status() {},
+      partial: (text) => ui("partial", text),
+      runTurn: (text) => ui("dialogUser", text),
+      done: status,
+      fail: stop,
+    }));
+    try {
+      await worker.open(ruVoice);
+    } catch (e) {
+      if (micTest === worker) stop(e.message);
+      return;
+    }
+    if (micTest !== worker || requested !== epoch) {
+      worker.close();
+      if (micTest === worker) micTest = null;
+      return;
+    }
+    voice = true;
+    watchEscape();
+    return { rate: 16000, transcribed: true, capture: false };
+  }
   driver.beginInput?.();
   let client;
   try {
@@ -3262,6 +3344,7 @@ async function waitInputRelease(token, deferMouse) {
 }
 ipcMain.on("command", (event, input) => {
   if (fromBar(event)) {
+    if (dialogBuild && !config.onboarded) return ui("setup", input);
     if (broadcast?.task && typeof input === "string" && input.trim()) {
       ui("liveResult", {
         session: broadcast.id,
@@ -3300,6 +3383,7 @@ async function submit(event, input, previous, inserting = false, reference) {
   if (preparingBrowser) return status(tr("Opening temporary browser…"));
   if (journal.active?.provider === "mcp") stop();
   if (typeof input !== "string" || !input.trim()) return;
+  const originalInput = input;
   let revision;
   let foreground = previous?.foreground;
   if (
@@ -3349,6 +3433,7 @@ async function submit(event, input, previous, inserting = false, reference) {
   endTask("Interrupted");
   if (live) live.interrupt();
   else cancel();
+  if (dialogBuild && !previous && !inserting) ui("dialogUser", originalInput);
   ensureTask(saved || step ? "local" : provider(), previous?.pending);
   if (revision) recovery = revision;
   watchEscape();
@@ -3596,6 +3681,7 @@ function mcpDesktop() {
   };
 }
 function cleanup() {
+  micTest?.close();
   preparingBrowser?.abort();
   void browserAccess.close();
   void temporaryBrowser?.disconnectBrowser();
@@ -3663,6 +3749,12 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
+    if (dialogBuild) {
+      config.language ??= "ru";
+      config.speakReplies = false;
+      config.autoListen = false;
+      config.automaticUpdates = false;
+    }
     locale = resolveLocale(config.uiLanguage, systemLocale);
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
       if (
@@ -3710,7 +3802,20 @@ else
       bar.on("blur", () => {
         previous = undefined;
       });
-    bar.setBounds(layout.place(primary().workArea, null, compact.height));
+    if (dialogBuild) {
+      const area = primary().workArea;
+      const width = Math.min(560, area.width),
+        height = Math.min(766, area.height - 24);
+      bar.setResizable(true);
+      bar.setMinimumSize(420, 520);
+      bar.setBounds({
+        width,
+        height,
+        x: area.x + area.width - width - 16,
+        y: area.y + Math.round((area.height - height) / 2),
+      });
+    } else
+      bar.setBounds(layout.place(primary().workArea, null, compact.height));
     // Clamp a completed drag to its display, without fighting the drag itself.
     let moved;
     const fitAfterDrag = () => {

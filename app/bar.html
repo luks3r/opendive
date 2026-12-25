@@ -17,11 +17,66 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="companion.css" />
     <link rel="stylesheet" href="notes.css" />
+    <link rel="stylesheet" href="dialog.css" />
     <link rel="stylesheet" href="practice.css" />
     <link rel="stylesheet" href="settings-nav.css" />
   </head>
   <body>
     <main>
+      <section id="dialogHead" data-i18n-skip>
+        <div id="dialogBrand">
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <defs>
+              <linearGradient id="waveInk">
+                <stop stop-color="#ffac46" />
+                <stop offset=".48" stop-color="#ff713c" />
+                <stop offset="1" stop-color="#f33c68" />
+              </linearGradient>
+            </defs>
+            <use href="#dialogLogo" /></svg
+          >OpenDive <span></span>
+        </div>
+        <button
+          id="dialogClear"
+          title="Очистить ленту на экране"
+          aria-label="Очистить ленту на экране"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7" />
+          </svg>
+        </button>
+        <button id="dialogGear" title="Настройки" aria-label="Настройки">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h7m4 0h7M3 17h3m4 0h11" />
+            <circle cx="12" cy="7" r="2" />
+            <circle cx="8" cy="17" r="2" />
+          </svg>
+        </button>
+        <button
+          id="dialogFold"
+          title="Свернуть в панель"
+          aria-label="Свернуть в панель"
+        >
+          <svg viewBox="0 0 24 24"><path d="M4 12h16" /></svg>
+        </button>
+      </section>
+      <section id="dialogStage" data-i18n-skip>
+        <div id="dialogScroll" tabindex="0" aria-label="Диалог">
+          <div id="dialogIntro">
+            <svg id="dialogWave" viewBox="0 0 360 112" aria-hidden="true">
+              <path stroke="url(#waveInk)" />
+            </svg>
+            <h1></h1>
+            <p></p>
+            <button id="dialogConnect">Подключить модель <span>↗</span></button>
+          </div>
+          <div id="dialogMessages" role="log" aria-label="Сообщения"></div>
+        </div>
+        <button id="dialogLatest" hidden>↓ К новым сообщениям</button>
+      </section>
+      <div id="dialogFoot" data-i18n-skip>
+        <i></i><span role="status"></span><small></small>
+      </div>
       <form id="command">
         <div id="sun" title="Drag to move OpenDive">
           <svg viewBox="0 0 128 128" role="img" aria-label="OpenDive">
@@ -33,6 +88,7 @@
               </linearGradient>
             </defs>
             <path
+              id="dialogLogo"
               d="M16 62a48 48 0 0 1 96 0H16Z M16.4 69H111.6Q111 75 108.5 81H19.5Q17 75 16.4 69Z M23 88H105Q101 94 96 98H32Q27 94 23 88Z M42 105H86Q64 116 42 105Z"
             />
           </svg>
@@ -878,6 +934,7 @@
     <script src="model-mode.js"></script>
     <script src="live-video.js"></script>
     <script src="bar.js"></script>
+    <script src="dialog.js"></script>
     <script src="activity.js"></script>
     <script src="companion.js"></script>
     <script src="notes.js"></script>

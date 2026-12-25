@@ -15,9 +15,17 @@ class RussianSpeech {
   open(dir) {
     if (!isAbsolute(dir))
       throw Error("OPENDIVE_RU_VOICE must be an absolute path.");
+    const bundled = require("../package.json").dialogBuild === true;
     const child = (this.child = spawn(
-      join(dir, "venv/bin/python"),
-      ["-I", "-u", "-c", readFileSync(join(__dirname, "ru-voice.py"), "utf8")],
+      join(dir, bundled ? "ru-speech" : "venv/bin/python"),
+      bundled
+        ? []
+        : [
+            "-I",
+            "-u",
+            "-c",
+            readFileSync(join(__dirname, "ru-voice.py"), "utf8"),
+          ],
       {
         cwd: dir,
         env: { PATH: "/usr/bin:/bin" },

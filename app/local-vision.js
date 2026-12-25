@@ -165,6 +165,7 @@ class LocalVision {
         if (signal.aborted || text === null) return;
         if (!text) return noTranscript(this);
         this.partial?.(text);
+        this.transcript?.(text);
         if (revision) text = revision(text);
         this.goalKnown?.(text);
         const workflow = this.workflow?.(text);

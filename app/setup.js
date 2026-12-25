@@ -1100,6 +1100,7 @@ function closeSettings() {
   taskStrip();
   $("identity").hidden = !prefs?.onboarded;
   companion.start();
+  if (prefs.dialogBuild) threadView.start();
   $("key").value = "";
   resizeBar();
   input.focus();
@@ -1315,7 +1316,9 @@ dive
       $("activeModel").textContent = tr("Wayland · Local commands only");
       return;
     }
+    if (saved.dialogBuild) threadView.start();
     if (!saved.onboarded) {
+      if (saved.dialogBuild) return;
       await openSettings(saved);
       return;
     }

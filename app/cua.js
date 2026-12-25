@@ -290,7 +290,9 @@ class Cua {
       if (this.client !== client) throw Error("Session ended");
       const host = (this.host = new EmbeddedCuaDriverHost(
         this.exe,
-        "app.opendive.desktop",
+        require("../package.json").dialogBuild
+          ? "app.lukser.opendive.dialog"
+          : "app.opendive.desktop",
       ));
       const { mcp } = await host.start();
       if (this.client !== client) throw Error("Session ended");
