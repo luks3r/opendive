@@ -140,7 +140,7 @@ $("expandBar").onclick = () => foldBar(false);
 function muteMic(value, control = "toggle") {
   if (!voice) return;
   muted = value;
-  if (prefs?.ruVoice && prefs.provider === "custom")
+  if (prefs?.ruVoice && ["custom", "nanogpt"].includes(prefs.provider))
     dive.send("speechControl", !value && companion.holding ? "hold" : control);
   for (const track of stream?.getAudioTracks() || []) track.enabled = !muted;
   refresh();
@@ -192,7 +192,7 @@ function refresh() {
         provider,
         live: !!prefs.liveModels?.[provider],
         whisper: transcribed,
-        zipformer: provider === "custom" && prefs.ruVoice,
+        zipformer: ["custom", "nanogpt"].includes(provider) && prefs.ruVoice,
         voice: true,
         driver: prefs.driverAvailable,
         replies: prefs.speakReplies,
@@ -203,6 +203,7 @@ function refresh() {
           "trustedrouter",
           "openrouter",
           "deepseek",
+          "nanogpt",
           "vercel",
         ].includes(provider),
       },
@@ -725,6 +726,13 @@ dive.on("ui", async (name, data) => {
   }
   if (prefs?.dialogBuild) threadView.receive(name, data);
   switch (name) {
+    case "nanoCode":
+      if (nanoPending && selected() === "nanogpt")
+        $("nanoStatus").textContent = tr(
+          "Сверьте код {code} и подтвердите вход в браузере.",
+          { code: data },
+        );
+      break;
     case "setup":
       input.value = data;
       refresh();

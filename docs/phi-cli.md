@@ -46,7 +46,7 @@ The first command uses simulated windows and the actual generated runner script.
 
 ## Multi-screen text research
 
-With Custom Gateway and visible Phi enabled, the model can request `phi_scan` for a text feed. It needs the current binding, tab and scroll-region ref. Each scan reserves three actions from the existing tool budget. It scrolls down by at most three quarters of the region height per gesture, up to three times. Each gesture uses normal browser input, including approval settings, a fresh target check and a journal entry. Speech interruption or cancellation stops further dispatch. During testing, keep Phi in front.
+With NanoGPT or Custom Gateway and visible Phi enabled, the model can request `phi_scan` for a text feed. It needs the current binding, tab and scroll-region ref. Each scan reserves three actions from the existing tool budget. It scrolls down by at most three quarters of the region height per gesture, up to three times. Each gesture uses normal browser input, including approval settings, a fresh target check and a journal entry. Speech interruption or cancellation stops further dispatch. During testing, keep Phi in front.
 
 Each move must advance the same region and reveal new sampled text. Changes in a sidebar do not count. The model receives deduplicated excerpts from that scan, the observed page URL, fresh region refs and the usual latest screenshot. The excerpts are untrusted page data. The agent can inspect a result with a fresh read, change strategy or compare findings across sources. Screenshots between gestures are not sent, so a scan can miss images, videos, short-lived posts or unsampled text. For visual searches or stopping at a particular item, use individual scrolls.
 

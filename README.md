@@ -94,6 +94,7 @@ In **Settings → Connection**, start with the suggested models. You can save a 
 | Goal | Start here |
 | --- | --- |
 | Talk while the screen changes | [Gemini Live, OpenRouter Live or OpenAI Realtime](https://elreco.github.io/opendive/guides/voice/) for native audio. Check the screen indicator for the active sharing mode. |
+| Use NanoGPT | [Sign in with NanoGPT](docs/nanogpt.md), check subscription quotas and choose a model with vision and tools. Set the key to **Subscription only** in NanoGPT to prevent paid overages. |
 | Use Claude | [Choose a compatible Claude model](https://elreco.github.io/opendive/guides/voice/#can-i-use-claude) with an OpenRouter, Vercel AI Gateway or TrustedRouter key. Use local Whisper to speak. Gateway charges apply. |
 | Ask about a screenshot | [ChatGPT via Codex](https://elreco.github.io/opendive/#chatgpt) or a vision model through OpenRouter API, OpenAI API, Vercel AI Gateway or a compatible endpoint. |
 | Keep processing on this computer | [Local setup](docs/local.md) with a local vision model and Whisper for speech recognition. |

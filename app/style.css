@@ -1563,3 +1563,26 @@ button:focus-visible {
 #activityList p {
   overflow-wrap: anywhere;
 }
+#nanoPanel {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#nanoPanel .row {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#nanoPanel button {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 3px 0;
+}
+#nanoPanel p {
+  margin: 6px 0 0;
+}
+#nanoStatus:not(:empty) {
+  flex: 1 1 165px;
+}

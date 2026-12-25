@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld("dive", {
         "account",
         "routerModels",
         "gatewayModels",
+        "nanoLogin",
+        "nanoUsage",
         "localModels",
         "localSetup",
         "localGuide",

@@ -6,6 +6,7 @@ const names = {
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
   vercel: "Vercel AI Gateway",
+  nanogpt: "NanoGPT",
   deepseek: "DeepSeek",
   custom: "OpenAI-compatible API",
   ollama: "Ollama",
@@ -22,6 +23,8 @@ const descriptions = {
     "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha.",
   vercel:
     "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.",
+  nanogpt:
+    "NanoGPT получает текст и снимки экрана по запросу. Аудио распознаётся локально.",
   deepseek:
     "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.",
   custom:
@@ -54,11 +57,18 @@ const modelId = () =>
   $("model").hidden ? $("modelList").value : $("model").value.trim();
 const chatWhisper = () => selected() === "chatgpt" && $("localVoice").checked;
 const videoSelected = () => selected() === "chatgpt" && $("liveVideo").checked;
-const gatewayProviders = ["trustedrouter", "vercel", "deepseek", "custom"];
+const gatewayProviders = [
+  "trustedrouter",
+  "vercel",
+  "deepseek",
+  "nanogpt",
+  "custom",
+];
 const routerWhisper = () =>
   selected() === "openrouter" &&
   choices.some((m) => m.id === modelId() && !m.audio);
-const usesZipformer = () => selected() === "custom" && prefs.ruVoice;
+const usesZipformer = () =>
+  ["custom", "nanogpt"].includes(selected()) && prefs.ruVoice;
 const usesWhisper = () =>
   !usesZipformer() &&
   (routerWhisper() ||
@@ -164,6 +174,7 @@ function buttons() {
         ? tr("Use text only")
         : tr("Cancel");
   $("save").disabled =
+    !!nanoPending ||
     checking ||
     pendingProviderLoad ||
     (!choices.length &&
@@ -173,6 +184,7 @@ function buttons() {
         "trustedrouter",
         "vercel",
         "deepseek",
+        "nanogpt",
         "studio",
         "minicpm",
       ].includes(selected()));
@@ -381,6 +393,8 @@ function setEmptyModel(key) {
 }
 function providerKeyPlaceholder(id, cred) {
   if (remove) return tr("Key will be removed on save");
+  if (id === "nanogpt" && !cred.saved && !cred.env)
+    return nanoSignedIn ? tr("Вход подтверждён") : "sk-nano-…";
   return cred.env
     ? tr("Using {variable}", { variable: cred.env })
     : cred.saved
@@ -430,12 +444,7 @@ function relabelProvider() {
       option.textContent = tr(emptyModelKey);
     else {
       const m = choiceMap.get(option.value);
-      if (m)
-        option.textContent =
-          m.id +
-          (m.audio && (id === "openrouter" || !usesWhisper())
-            ? tr(" · Voice input")
-            : "");
+      if (m) option.textContent = modelLabel(m);
     }
   }
   if (localStateKey) $("localState").textContent = tr(localStateKey);
@@ -470,6 +479,16 @@ function shortlist(list, saved) {
     .slice(0, 6)
     .map((id) => index.get(id));
 }
+function modelLabel(m) {
+  if (selected() === "nanogpt" && !m.unverified)
+    return (m.included ? tr("Подписка") : tr("Вне подписки")) + " · " + m.id;
+  return (
+    m.id +
+    (m.audio && (selected() === "openrouter" || !usesWhisper())
+      ? tr(" · Voice input")
+      : "")
+  );
+}
 function populate(list, custom = false, saved = prefs.models[selected()]) {
   choices = list;
   allowCustom = custom;
@@ -484,18 +503,7 @@ function populate(list, custom = false, saved = prefs.models[selected()]) {
   const menu = $("modelList");
   const manual = selected() === "custom";
   $("modelLabel").htmlFor = manual ? "model" : "modelList";
-  menu.replaceChildren(
-    ...visible.map(
-      (m) =>
-        new Option(
-          m.id +
-            (m.audio && (selected() === "openrouter" || !usesWhisper())
-              ? tr(" · Voice input")
-              : ""),
-          m.id,
-        ),
-    ),
-  );
+  menu.replaceChildren(...visible.map((m) => new Option(modelLabel(m), m.id)));
   if (custom) menu.add(new Option(tr("Custom model…"), "custom"));
   menu.hidden = manual;
   if (list.some((m) => m.id === saved)) menu.value = saved;
@@ -658,9 +666,76 @@ function loadMemory(id) {
 $("remember").onchange = () => {
   $("memoryField").hidden = !$("remember").checked;
 };
+let nanoPending,
+  nanoSignedIn = false;
+function cancelNanoLogin() {
+  if (!nanoPending && !nanoSignedIn) return;
+  nanoPending = undefined;
+  nanoSignedIn = false;
+  void dive.invoke("nanoLogin", false);
+}
+function nanoControls() {
+  const cred = prefs.credentials.nanogpt;
+  const connected = cred.env || cred.saved || nanoSignedIn;
+  $("nanoLogin").hidden = !!connected;
+  $("nanoLogin").textContent = nanoPending
+    ? tr("Отменить вход")
+    : tr("Войти через NanoGPT ↗");
+  $("key").disabled = !!(cred.env || nanoPending || nanoSignedIn);
+  $("key").placeholder = providerKeyPlaceholder("nanogpt", cred);
+  $("nanoUsage").hidden = !connected || remove;
+  $("nanoUsage").disabled = false;
+  buttons();
+}
+$("nanoLogin").onclick = async () => {
+  if (selected() !== "nanogpt") return;
+  if (nanoPending) {
+    cancelNanoLogin();
+    $("nanoStatus").textContent = tr("Вход отменён");
+    nanoControls();
+    return;
+  }
+  if ($("key").value.trim())
+    return warning(tr("Очистите поле ключа перед входом через браузер."));
+  const attempt = (nanoPending = {});
+  $("nanoStatus").textContent = tr("Открываю браузер…");
+  nanoControls();
+  const ok = await dive.invoke("nanoLogin", true).catch(() => false);
+  if (nanoPending !== attempt) return;
+  nanoPending = undefined;
+  nanoSignedIn = ok === true;
+  $("nanoStatus").textContent = nanoSignedIn
+    ? tr("Вход подтверждён. Сохраните настройки.")
+    : tr("Вход не завершён. Повторите или введите ключ.");
+  nanoControls();
+};
+$("nanoUsage").onclick = async () => {
+  const ticket = generation;
+  $("nanoUsage").disabled = true;
+  const usage = await dive.invoke("nanoUsage").catch(() => null);
+  if (generation !== ticket) return;
+  $("nanoUsage").disabled = false;
+  const amount = (n) =>
+    n == null ? tr("нет данных") : n.toLocaleString(prefs.locale);
+  const mode =
+    {
+      subscription: tr("Подписка"),
+      paygo: tr("Возможно списание с баланса"),
+      unavailable: tr("Запросы недоступны"),
+    }[usage?.mode] || tr("Тариф неизвестен");
+  $("nanoStatus").textContent = usage
+    ? mode +
+      ". " +
+      tr("Остаток входных токенов за день — {day}, за неделю — {week}.", {
+        day: amount(usage.day),
+        week: amount(usage.week),
+      })
+    : tr("Не удалось получить лимиты. Проверьте ключ.");
+};
 async function loadProvider(login = false, detect = false, refresh = false) {
   if (!refresh) expandedModels = false;
   const ticket = ++generation;
+  if (!refresh) cancelNanoLogin();
   $("chooseSetup").disabled = login;
   const id = selected();
   loadMemory(providerScope(id, prefs.models[id]));
@@ -687,6 +762,7 @@ async function loadProvider(login = false, detect = false, refresh = false) {
   }
   warning();
   $("customBase").hidden = id !== "custom";
+  $("nanoPanel").hidden = id !== "nanogpt";
   $("api").hidden = !cred;
   $("plan").hidden = id !== "chatgpt";
   $("chatVoice").hidden = id !== "chatgpt";
@@ -714,6 +790,10 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     $("key").placeholder = providerKeyPlaceholder(id, cred);
     $("remove").hidden = !cred.saved || !!cred.env;
   }
+  if (id === "nanogpt") {
+    if (!refresh) $("nanoStatus").textContent = "";
+    nanoControls();
+  }
   if (prefs.liveModels[id]) {
     populate(prefs.liveModels[id].map((id) => ({ id, audio: true })));
     return;
@@ -733,12 +813,14 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     $("notice").textContent = prefs.dialogBuild
       ? "Zipformer RU · Пока вы говорите, OpenDive локально обновляет снимок основного экрана в режиме Drive. Модель получает итоговый текст и нужные снимки по запросу. Аудио остаётся на Mac."
       : "Zipformer RU · Аудио остаётся на Mac. Сервер получает текст и снимки экрана по запросу. Выберите модель с поддержкой изображений и инструментов. Подтверждайте действия вручную.";
-    if (!refresh) populate([]);
-    refreshVoice();
-    return;
+    if (id === "custom") {
+      if (!refresh) populate([]);
+      refreshVoice();
+      return;
+    }
   }
   if (gatewayProviders.includes(id)) {
-    setLocalState("Checking local Whisper…");
+    if (!usesZipformer()) setLocalState("Checking local Whisper…");
     // A refresh keeps the menu, so an overlapping refresh still sees the pick.
     if (!refresh) {
       populate([]);
@@ -877,6 +959,10 @@ $("getKey").onclick = () =>
 $("provider").onchange = () => loadProvider();
 $("remove").onclick = () => {
   remove = true;
+  if (selected() === "nanogpt") {
+    $("nanoUsage").hidden = true;
+    $("nanoStatus").textContent = "";
+  }
   $("key").value = "";
   $("key").placeholder = tr("Key will be removed on save");
   $("remove").hidden = true;
@@ -1093,6 +1179,7 @@ navigator.mediaDevices?.addEventListener?.("devicechange", () => {
     refreshPermissions().catch((e) => warning(tr(message(e))));
 });
 function closeSettings() {
+  cancelNanoLogin();
   $("liveKey").value = "";
   generation++;
   pendingProviderLoad = false;
@@ -1211,6 +1298,7 @@ async function save(listen) {
     cred &&
     !cred.env &&
     !cred.saved &&
+    !(id === "nanogpt" && nanoSignedIn) &&
     !$("key").value.trim()
   ) {
     tabs("Connection");
@@ -1255,6 +1343,7 @@ async function save(listen) {
     prefs = await dive.invoke("save", {
       appNotes: notesEditor.value(),
       provider: id,
+      nanoSignedIn: id === "nanogpt" && nanoSignedIn,
       model: modelId(),
       baseUrl: id === "custom" ? customRoot : undefined,
       language: $("language").value,

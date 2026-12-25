@@ -4,12 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const dir = fs.mkdtempSync(path.join(app.getPath("temp"), "dialog-test-"));
 app.setPath("userData", dir);
+const nanoModel = require("../app/providers").defaults.nanogpt;
 const prefs = {
   dialogBuild: true,
   locale: "en",
   messages: {},
-  credentials: { custom: {} },
-  defaults: { custom: "" },
+  credentials: { custom: {}, nanogpt: {} },
+  defaults: { custom: "", nanogpt: nanoModel },
   memories: {},
   readers: {},
   replyVoices: {},
@@ -17,7 +18,8 @@ const prefs = {
   language: "ru",
   languages: [{ id: "ru", name: "Russian" }],
   provider: "custom",
-  models: { custom: "DeepSeek" },
+  customBaseUrl: "https://example.org/v1",
+  models: { custom: "DeepSeek", nanogpt: nanoModel },
   liveModels: {},
   onboarded: false,
   ruVoice: true,
@@ -25,6 +27,22 @@ const prefs = {
 ipcMain.handle("settings", () => prefs);
 ipcMain.handle("activity", () => []);
 ipcMain.handle("getKey", () => "");
+ipcMain.handle("gatewayModels", () => ({
+  models: [
+    { id: nanoModel, included: true },
+    { id: "other", included: false },
+  ],
+  speech: true,
+}));
+ipcMain.handle("nanoLogin", (event, start) => {
+  if (start) event.sender.send("ui", "nanoCode", "1234-ABCD");
+  return start;
+});
+ipcMain.handle("nanoUsage", () => ({
+  day: 500,
+  week: null,
+  mode: "subscription",
+}));
 app
   .whenReady()
   .then(async () => {
@@ -112,6 +130,34 @@ app
     assert.equal(await js('$("dialogMessages").childElementCount'), 1);
     await js("openSettings()");
     assert(await js('!$("settings").hidden && $("provider").value==="custom"'));
+    await js('$("provider").value="nanogpt"; loadProvider()');
+    assert(
+      await js(
+        '!$("nanoLogin").hidden && $("baseUrl").closest("#customBase").hidden && canSpeak() && !usesWhisper()',
+      ),
+    );
+    assert.equal(await js("modelId()"), nanoModel);
+    assert(
+      await js(
+        '$("modelList").selectedOptions[0].textContent.includes("Подписка")',
+      ),
+    );
+    await js('$("nanoLogin").onclick()');
+    assert(
+      await js(
+        'nanoSignedIn && !$("nanoUsage").hidden && $("key").value==="" && !$("save").disabled',
+      ),
+    );
+    await js('$("nanoUsage").onclick()');
+    assert(
+      await js(
+        '$("nanoStatus").textContent.includes("500") && $("nanoStatus").textContent.includes("нет данных")',
+      ),
+    );
+    await js('$("provider").value="custom"; loadProvider()');
+    assert(
+      await js('!nanoSignedIn && $("nanoPanel").hidden && !$("key").disabled'),
+    );
     await js("closeSettings()");
     prefs.onboarded = true;
     c.reload();

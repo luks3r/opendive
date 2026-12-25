@@ -21,6 +21,8 @@ function clientFor(provider, audioEnabled) {
       return require("./trustedrouter").TrustedRouter;
     case "vercel":
       return require("./vercel").Vercel;
+    case "nanogpt":
+      return require("./nanogpt").NanoGPT;
     case "custom":
       return require("./vercel").CustomGateway;
     case "deepseek":

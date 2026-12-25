@@ -6,6 +6,7 @@ const reviewModes = ["all", "matters", "clicks", "never", "automatic"];
 const names = {
   api: "OpenAI",
   vercel: "Vercel AI Gateway",
+  nanogpt: "NanoGPT",
   deepseek: "DeepSeek",
   custom: "OpenAI-compatible API",
   openrouter: "OpenRouter",
@@ -16,6 +17,7 @@ const names = {
 const slots = {
   api: "secret",
   vercel: "gatewaySecret",
+  nanogpt: "nanoSecret",
   deepseek: "deepseekSecret",
   custom: "customSecret",
   openrouter: "routerSecret",
@@ -26,6 +28,7 @@ const slots = {
 const variables = {
   api: "OPENAI_API_KEY",
   vercel: "AI_GATEWAY_API_KEY",
+  nanogpt: "NANOGPT_API_KEY",
   deepseek: "DEEPSEEK_API_KEY",
   custom: "OPENDIVE_CUSTOM_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
@@ -93,6 +96,7 @@ const liveModels = {
 const defaults = {
   api: "gpt-realtime-2.1",
   vercel: "google/gemini-4-neon-fast",
+  nanogpt: "deepseek/deepseek-v4.1-flash-1214-uncensored",
   deepseek: "deepseek-flash",
   custom: "",
   openrouter: "google/gemini-4-neon",
@@ -114,6 +118,7 @@ function availableKey(config, env = process.env) {
     "vercel",
     "deepseek",
     "trustedrouter",
+    "nanogpt",
   ].find((id) => env[variables[id]] || config[slots[id]]);
 }
 function modelSettings(config, env = process.env) {
@@ -275,11 +280,20 @@ function saveConfig(config, prefs, storage, env = process.env) {
   }
   return next;
 }
+function nanoKey(key) {
+  return (
+    typeof key === "string" && /^sk-nano-(?!mgmt-)[A-Za-z0-9_-]+$/.test(key)
+  );
+}
 function storeCredential(next, id, key, remove, storage, env) {
   if (slots[id]) {
     const slot = slots[id];
     if (remove) delete next[slot];
     if (key) {
+      if (id === "nanogpt" && !nanoKey(key))
+        throw Error("Нужен ключ NanoGPT sk-nano-… для запросов к модели.");
+      if (id !== "nanogpt" && id !== "custom" && key.startsWith("sk-nano-"))
+        throw Error("Выберите NanoGPT для этого ключа.");
       if (activeVariable(id, next, env))
         throw Error("The environment key is active.");
       if (
@@ -376,6 +390,7 @@ function routerModels(data) {
     );
 }
 module.exports = {
+  nanoKey,
   usableModel,
   supports,
   replyVoices,
