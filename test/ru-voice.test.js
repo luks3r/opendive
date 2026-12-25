@@ -92,7 +92,7 @@ test(
   "Silero and streaming Zipformer keep a Russian request together across a breath",
   {
     skip: !process.env.OPENDIVE_RU_VOICE || process.platform !== "darwin",
-    timeout: 60000,
+    timeout: 90000,
   },
   async (t) => {
     const fs = require("node:fs");
@@ -135,6 +135,60 @@ test(
     }
     const first = synth("first", "Полистай эту ленту");
     const second = synth("second", "и найди что-нибудь интересное");
+    // Replay faster than real time. Exercise a long correction and long
+    // pauses with the actual worker, without network, GUI or microphone.
+    const { spawnSync } = require("node:child_process");
+    const voice = process.env.OPENDIVE_RU_VOICE;
+    const worker = fs.readFileSync(
+      join(__dirname, "../app/ru-voice.py"),
+      "utf8",
+    );
+    const pcm = (frames) => Buffer.concat(frames).toString("base64");
+    const pause = (ms) => Buffer.alloc(ms * 32).toString("base64");
+    const unfinished = synth("unfinished", "Ну в общем мне кажется что");
+    const long = Array(Math.ceil(32 / (first.length * 0.02))).fill(pcm(first));
+    const replay = spawnSync(
+      join(voice, "venv/bin/python"),
+      ["-I", "-u", "-c", worker],
+      {
+        cwd: voice,
+        encoding: "utf8",
+        timeout: 20000,
+        input: [
+          pause(240),
+          pcm(unfinished),
+          pause(1500),
+          pcm(second),
+          pause(2800),
+          "",
+          "!hold",
+          pause(240),
+          ...long,
+          pause(3500),
+          pcm(second),
+          "!release",
+          "",
+          "!hold",
+          pcm(first),
+          pause(3200),
+          "",
+          pause(2600),
+          "",
+        ].join("\n"),
+      },
+    );
+    assert.equal(replay.status, 0, replay.stderr);
+    const finals = replay.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter(([, event]) => event === "final");
+    assert.deepEqual(
+      finals.map(([generation]) => generation),
+      [0, 1],
+    );
+    assert.match(finals[0][2], /кажется.*интересное/i);
+    assert.match(finals[1][2], /ленту.*интересное/i);
     const { client, turns, partials, errors } = fixture(t);
     client.ruVoice = process.env.OPENDIVE_RU_VOICE;
     const silence = (n) => Array(n).fill(Buffer.alloc(640));
@@ -151,6 +205,7 @@ test(
       };
       client.error = complete.reject;
       await client.voiceReady();
+      if (release) client.speech.speechControl("hold");
       for (const frame of [
         ...silence(12),
         ...first,
@@ -161,8 +216,8 @@ test(
         await require("node:timers/promises").setTimeout(20);
       }
       const ended = performance.now();
-      if (release) client.speech.holdReleased(true);
-      for (const frame of silence(release ? 30 : 70)) {
+      if (release) client.speech.speechControl("release");
+      for (const frame of silence(release ? 30 : 125)) {
         client.audio(frame);
         await require("node:timers/promises").setTimeout(20);
       }
@@ -195,20 +250,20 @@ test("release drains six PCM frames and never sends partial words; unmute and re
   };
   speech.event(0, "start", "");
   speech.event(0, "partial", "открой");
-  speech.holdReleased(true);
+  speech.speechControl("release");
   frames(5);
   assert.equal(writes.length, 5);
   frames(1);
   assert.equal(writes.length, 7);
-  assert.deepEqual(Buffer.from(writes.at(-1), "base64"), Buffer.alloc(38400));
+  assert.equal(writes.at(-1), "!release\n");
   assert.deepEqual(turns, []);
-  speech.holdReleased(true);
-  speech.holdReleased(false);
+  speech.speechControl("release");
+  speech.speechControl("toggle");
   frames(6);
-  speech.holdReleased(true);
+  speech.speechControl("release");
   speech.reset();
   frames(6);
-  assert.equal(writes.filter((line) => line.length > 1000).length, 1);
+  assert.equal(writes.filter((line) => line === "!release\n").length, 1);
   assert.deepEqual(turns, []);
 });
 
@@ -249,4 +304,18 @@ test("Russian speech overlaps frame capture but sends only the final observation
     { type: "text", text: "что видно на экране" },
     { type: "image_url", image_url: { url: "data:image/jpeg;base64,QQ==" } },
   ]);
+});
+
+test("cancelled hold drops the entire draft, including late worker results", (t) => {
+  const { speech, turns, partials } = fixture(t);
+  const writes = [];
+  speech.child.stdin.write = (line) => writes.push(line);
+  speech.speechControl("hold");
+  speech.event(0, "start", "");
+  speech.event(0, "partial", "открой");
+  speech.speechControl("cancel");
+  speech.event(0, "final", "открой");
+  assert.deepEqual(writes, ["!hold\n", "\n"]);
+  assert.equal(partials.at(-1), "");
+  assert.deepEqual(turns, []);
 });

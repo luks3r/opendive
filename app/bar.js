@@ -137,11 +137,11 @@ function foldBar(value) {
 }
 $("fold").onclick = () => foldBar(!folded);
 $("expandBar").onclick = () => foldBar(false);
-function muteMic(value, released = false) {
+function muteMic(value, control = "toggle") {
   if (!voice) return;
   muted = value;
   if (prefs?.ruVoice && prefs.provider === "custom")
-    dive.send("holdReleased", value && released);
+    dive.send("speechControl", !value && companion.holding ? "hold" : control);
   for (const track of stream?.getAudioTracks() || []) track.enabled = !muted;
   refresh();
 }
@@ -417,6 +417,7 @@ async function startVoice(automatic) {
   transcribed = session.transcribed;
   headphones = session.headphones === true;
   voice = true;
+  if (companion.holding) dive.send("speechControl", "hold");
   refresh();
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },

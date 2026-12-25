@@ -59,13 +59,12 @@ class RussianSpeech {
     if (generation !== this.generation || client.closed || !this.child) return;
     if (event === "start") {
       this.active = true;
-      this.releaseFrames = 0;
       this.revision = client.voiceRevision?.();
       client.turn?.abort();
       client.cancel();
       client.partial?.("");
       client.status("Listening…");
-      client.speechFrames?.start();
+      if (!this.releaseFrames) client.speechFrames?.start();
     } else if (this.active && event === "partial") {
       client.partial?.(text);
     } else if (this.active && event === "final") {
@@ -89,18 +88,26 @@ class RussianSpeech {
     if (data.length !== 640 || this.child.stdin.writableLength > 64000)
       return this.fail();
     this.child.stdin.write(data.toString("base64") + "\n");
-    // Only an explicit push-to-talk release ends a turn early. Drain 120 ms
-    // of queued microphone audio, then feed silence through the same VAD and
-    // final decoder. The worker still owns the final text and generation.
+    // Flush behind 120 ms of queued microphone audio, in PCM order.
     if (this.releaseFrames && --this.releaseFrames === 0)
-      this.child.stdin.write(
-        Buffer.alloc(16000 * 2 * 1.2).toString("base64") + "\n",
-      );
+      this.child.stdin.write("!release\n");
   }
-  holdReleased(released) {
-    if (released) this.client.speechFrames?.pause();
-    else this.client.speechFrames?.stop();
-    this.releaseFrames = released && this.active ? 6 : 0;
+  speechControl(control) {
+    const interrupted = this.releaseFrames > 0;
+    this.releaseFrames = 0;
+    if (control === "hold") {
+      this.child?.stdin.write("!hold\n");
+    } else if (control === "release") {
+      this.client.speechFrames?.pause();
+      this.releaseFrames = 6;
+    } else if (control === "cancel" || interrupted) {
+      const active = this.active;
+      this.reset();
+      if (active) {
+        this.client.partial?.("");
+        this.client.done("Отменено");
+      }
+    } else this.client.speechFrames?.stop();
   }
   reset() {
     this.client.speechFrames?.stop();

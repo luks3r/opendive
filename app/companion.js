@@ -325,7 +325,7 @@ const companion = (() => {
   function lift(released = false) {
     if (!held) return;
     held = null;
-    if (voice) muteMic(true, released);
+    if (voice) muteMic(true, released ? "release" : "cancel");
     else if (starting !== undefined) dive.send("stop");
     paint();
   }
@@ -361,6 +361,9 @@ const companion = (() => {
     paint,
     render,
     sync,
+    get holding() {
+      return !!held;
+    },
     hotkey(down) {
       if (down) press("global");
       else if (held === "global") lift(true);

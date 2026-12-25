@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld("dive", {
         "quit",
         "result",
         "audio",
-        "holdReleased",
+        "speechControl",
         "silenceReader",
         "command",
         "insertReply",

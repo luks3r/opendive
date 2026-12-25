@@ -3010,10 +3010,15 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) bar.hide();
 });
-ipcMain.on("holdReleased", (event, released) => {
-  if (!fromBar(event) || !voice || reviewing() || typeof released !== "boolean")
+ipcMain.on("speechControl", (event, control) => {
+  if (
+    !fromBar(event) ||
+    !voice ||
+    reviewing() ||
+    !["release", "toggle", "hold", "cancel"].includes(control)
+  )
     return;
-  live?.speech?.holdReleased?.(released);
+  (micTest || live?.speech)?.speechControl?.(control);
 });
 ipcMain.on("audio", (event, bytes) => {
   if (!voice || !fromBar(event)) return;
