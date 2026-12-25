@@ -83,19 +83,24 @@ class ChatCompletions {
   audio(data) {
     if (!this.closed) this.speech.push(data);
   }
-  async ask(text, audio, pending, revision) {
+  ask(text, audio, pending, revision) {
+    return this.runTurn(text, { audio, pending, revision });
+  }
+  async runTurn(text, { audio, pending, revision, spoken = false }) {
     if (this.closed) return;
     this.turn?.abort();
-    if (!audio && this.speech.recognize) this.speech.reset();
+    if (!spoken && !audio && this.speech.recognize) this.speech.reset();
     const { label } = this.constructor;
     const endpoint = this.constructor.endpoint ?? this.endpoint;
     const turn = new AbortController();
     this.turn = turn;
     try {
-      if (audio && this.speech.recognize) {
+      if (spoken || (audio && this.speech.recognize)) {
         this.arm();
-        this.status("Transcribing locally…");
-        text = await this.speech.transcript(audio, pending);
+        if (!spoken) {
+          this.status("Transcribing locally…");
+          text = await this.speech.transcript(audio, pending);
+        }
         if (turn.signal.aborted || text === null) return;
         if (!text) return noTranscript(this);
         this.partial?.(text);
@@ -311,6 +316,7 @@ class ChatCompletions {
     this.closed = true;
     this.turn?.abort();
     this.speech.reset();
+    this.speech.close?.();
     this.history = [];
   }
   fail(message, disconnected = false) {

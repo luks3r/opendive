@@ -14,6 +14,7 @@ function modelMode(
     provider,
     live,
     whisper,
+    zipformer,
     voice,
     driver,
     replies,
@@ -30,17 +31,19 @@ function modelMode(
   const streamed = live || readOnly || provider === "api";
   const input = ["restricted", "settings"].includes(mic)
     ? t("Microphone blocked")
-    : voice === false
-      ? whisper
-        ? t("Text only (local Whisper unavailable)")
-        : t("Text only")
-      : whisper
-        ? t("Local Whisper transcript")
-        : streamed
-          ? t("Streaming microphone")
-          : voice === true
-            ? t("Audio clips")
-            : t("Audio support unknown");
+    : zipformer
+      ? "Zipformer RU · Silero VAD"
+      : voice === false
+        ? whisper
+          ? t("Text only (local Whisper unavailable)")
+          : t("Text only")
+        : whisper
+          ? t("Local Whisper transcript")
+          : streamed
+            ? t("Streaming microphone")
+            : voice === true
+              ? t("Audio clips")
+              : t("Audio support unknown");
   const screen = bound
     ? t("Selected window only")
     : screenAccess === "restricted"

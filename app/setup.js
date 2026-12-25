@@ -58,14 +58,17 @@ const gatewayProviders = ["trustedrouter", "vercel", "deepseek", "custom"];
 const routerWhisper = () =>
   selected() === "openrouter" &&
   choices.some((m) => m.id === modelId() && !m.audio);
+const usesZipformer = () => selected() === "custom" && prefs.ruVoice;
 const usesWhisper = () =>
-  routerWhisper() ||
-  chatWhisper() ||
-  ["studio", "ollama", ...gatewayProviders].includes(selected());
+  !usesZipformer() &&
+  (routerWhisper() ||
+    chatWhisper() ||
+    ["studio", "ollama", ...gatewayProviders].includes(selected()));
 const languageEntry = () =>
   prefs.languages.find(({ id }) => id === $("language").value);
 const speechBlocked = () => usesWhisper() && languageEntry()?.whisper === false;
 const canSpeak = () =>
+  usesZipformer() ||
   videoSelected() ||
   (!speechBlocked() &&
     (chatWhisper() || routerWhisper()
@@ -287,6 +290,7 @@ function refreshVoice() {
     videoSelected() || prefs.liveModels[selected()] || selected() === "minicpm";
   $("liveOptions").hidden = !videoSelected();
   $("localVoice").disabled = videoSelected();
+  $("voiceApproval").disabled = !!usesZipformer();
   const id = selected();
   const known =
     id !== "custom" && choices.some((m) => m.id === modelId() && !m.unverified);
@@ -297,6 +301,7 @@ function refreshVoice() {
           provider: id,
           live: !!live,
           whisper: usesWhisper(),
+          zipformer: usesZipformer(),
           voice: canSpeak(),
           mic: prefs.permissions?.mic,
           screenAccess: prefs.permissions?.screen,
@@ -327,30 +332,34 @@ function refreshVoice() {
     ? tr(
         "Save the new API URL first. You can then turn on automatic listening here.",
       )
-    : selected() === "minicpm"
-      ? tr(
-          "Starts streaming mic audio and screen images to the local MiniCPM server when OpenDive opens.",
-        )
-      : usesWhisper()
+    : usesZipformer()
+      ? "При запуске включится микрофон. Zipformer распознаёт речь на этом Mac. Сервер получает текст и снимки экрана по запросу."
+      : selected() === "minicpm"
         ? tr(
-            "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed.",
+            "Starts streaming mic audio and screen images to the local MiniCPM server when OpenDive opens.",
           )
-        : live
+        : usesWhisper()
           ? tr(
-              "Opening OpenDive will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
-              {
-                provider:
-                  selected() === "gemini" ? "Google" : tr(routerLiveProvider()),
-              },
+              "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed.",
             )
-          : selected() === "api"
+          : live
             ? tr(
-                "Starts streaming microphone audio to OpenAI when OpenDive opens.",
+                "Opening OpenDive will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
+                {
+                  provider:
+                    selected() === "gemini"
+                      ? "Google"
+                      : tr(routerLiveProvider()),
+                },
               )
-            : tr(
-                "Starts the microphone when OpenDive opens. Spoken commands and screen images go to {provider}.",
-                { provider: names[selected()] },
-              );
+            : selected() === "api"
+              ? tr(
+                  "Starts streaming microphone audio to OpenAI when OpenDive opens.",
+                )
+              : tr(
+                  "Starts the microphone when OpenDive opens. Spoken commands and screen images go to {provider}.",
+                  { provider: names[selected()] },
+                );
   buttons();
 }
 let expandedModels = false;
@@ -718,6 +727,13 @@ async function loadProvider(login = false, detect = false, refresh = false) {
       ],
       true,
     );
+    return;
+  }
+  if (usesZipformer()) {
+    $("notice").textContent =
+      "Zipformer RU · Аудио остаётся на Mac. Сервер получает текст и снимки экрана по запросу. Выберите модель с поддержкой изображений и инструментов. Подтверждайте действия вручную.";
+    if (!refresh) populate([]);
+    refreshVoice();
     return;
   }
   if (gatewayProviders.includes(id)) {

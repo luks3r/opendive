@@ -1082,6 +1082,7 @@ function settings() {
     phiAvailable: !!phi.cli,
     phiBrowser: allowPhi(),
     phiSupported: mac,
+    ruVoice: !!process.env.OPENDIVE_RU_VOICE,
     liveVideo: config.liveVideo === true,
     liveReference: config.liveReference === true,
     reviewMode: config.reviewMode || "all",
@@ -2642,7 +2643,12 @@ function connect() {
     needsScreen: () => guard.resultPending,
     needsPlan: () => guard.newPlan,
     model,
-    ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
+    ...(mode === "custom"
+      ? {
+          baseUrl: config.customBaseUrl,
+          ruVoice: process.env.OPENDIVE_RU_VOICE,
+        }
+      : {}),
     speed: config.speed,
     selected: (model) => ui("model", model),
     audioEnabled: !!config.routerAudio,
@@ -3034,6 +3040,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
     ].includes(provider()) ||
       (provider() === "openrouter" && !config.routerAudio) ||
       (provider() === "chatgpt" && config.localVoice)) &&
+    !(provider() === "custom" && process.env.OPENDIVE_RU_VOICE) &&
     !whisperLanguage(config.language)
   )
     throw Error(
@@ -3061,25 +3068,31 @@ ipcMain.handle("voice", async (event, automatic = false) => {
     watchEscape();
     ui("busy", true);
     status(
-      provider() === "chatgpt" && !config.localVoice
-        ? tr("Connecting to ChatGPT…")
-        : liveModels[provider()]
-          ? provider() === "routerlive" &&
-            !modelSettings(config, providerEnv)[provider()]?.startsWith(
-              "google/",
-            )
-            ? tr("Connecting to OpenRouter Live…")
-            : tr("Connecting to Gemini Live…")
-          : provider() === "openrouter"
-            ? tr("Preparing OpenRouter…")
-            : provider() === "minicpm"
-              ? tr("Loading MiniCPM Live…")
-              : tr("Checking local Whisper…"),
+      client.ruVoice
+        ? "Запускаю Zipformer…"
+        : provider() === "chatgpt" && !config.localVoice
+          ? tr("Connecting to ChatGPT…")
+          : liveModels[provider()]
+            ? provider() === "routerlive" &&
+              !modelSettings(config, providerEnv)[provider()]?.startsWith(
+                "google/",
+              )
+              ? tr("Connecting to OpenRouter Live…")
+              : tr("Connecting to Gemini Live…")
+            : provider() === "openrouter"
+              ? tr("Preparing OpenRouter…")
+              : provider() === "minicpm"
+                ? tr("Loading MiniCPM Live…")
+                : tr("Checking local Whisper…"),
     );
     try {
       await client.voiceReady();
     } catch (error) {
       if (requested !== epoch) return;
+      if (client.ruVoice) {
+        stop(error.message);
+        return;
+      }
       const message = whisperMessage(error);
       stop();
       ui("whisperUnavailable", message);
@@ -3102,7 +3115,12 @@ ipcMain.handle("voice", async (event, automatic = false) => {
       id: require("node:crypto").randomUUID(),
       controller: new AbortController(),
     };
-  if (!video && config.voiceApproval && whisperLanguage(config.language))
+  if (
+    !video &&
+    !client.ruVoice &&
+    config.voiceApproval &&
+    whisperLanguage(config.language)
+  )
     ready("whisper", fetch, AbortSignal.timeout(2000)).then(
       () => approvalReady.add(client),
       () => {},
@@ -3116,6 +3134,7 @@ ipcMain.handle("voice", async (event, automatic = false) => {
     capture: !targetWindow && !compositor && !driver.captureScreen,
     rate: client.rate || 24000,
     transcribed: !!client.speech?.recognize,
+    headphones: !!client.ruVoice && process.env.OPENDIVE_HEADPHONES === "1",
   };
 });
 // Warm the native driver for every connection and the local CLI for ChatGPT. No microphone, frames or prompt are sent.

@@ -48,6 +48,13 @@ class Vercel extends WhisperGateway {
 }
 
 class CustomGateway extends WhisperGateway {
+  async voiceReady() {
+    if (!this.ruVoice) return super.voiceReady();
+    const RussianSpeech = require("./ru-voice");
+    this.speech.close?.();
+    this.speech = new RussianSpeech(this);
+    await this.speech.open(this.ruVoice);
+  }
   static label = "Custom gateway";
 
   constructor(key, options, request) {

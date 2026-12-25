@@ -27,6 +27,7 @@ function applyLanguage(settings) {
   refresh();
 }
 let transcribed = false,
+  headphones = false,
   voice = false,
   audioReady = false,
   audioTimer,
@@ -155,7 +156,10 @@ function refresh() {
     : tr("Mute microphone");
   $("micToggle").setAttribute("aria-label", $("micToggle").title);
   $("micToggle").setAttribute("aria-pressed", String(muted));
-  $("sun").classList.toggle("listening", voice && !muted && !playback.reading);
+  $("sun").classList.toggle(
+    "listening",
+    voice && !muted && (headphones || !playback.reading),
+  );
   $("sun").classList.toggle("working", busy && !playback.active);
   $("sun").classList.toggle("speaking", playback.active && !playback.pending);
   $("sharing").hidden = !voice;
@@ -176,6 +180,7 @@ function refresh() {
         provider,
         live: !!prefs.liveModels?.[provider],
         whisper: transcribed,
+        zipformer: provider === "custom" && prefs.ruVoice,
         voice: true,
         driver: prefs.driverAvailable,
         replies: prefs.speakReplies,
@@ -395,6 +400,7 @@ async function startVoice(automatic) {
   const session = await dive.invoke("voice", automatic);
   if (v !== version || !session) return;
   transcribed = session.transcribed;
+  headphones = session.headphones === true;
   voice = true;
   refresh();
   const mic = await navigator.mediaDevices.getUserMedia({
@@ -451,14 +457,15 @@ async function startVoice(automatic) {
       audioReady = true;
       refresh();
     }
-    // Keep synthesized replies out of a non-Live microphone turn.
-    if (!playback.reading && !session.liveSession) dive.send("audio", e.data);
+    // Speaker feedback can become a command. Barge-in requires explicit headphones mode.
+    const listening = !playback.reading || headphones;
+    if (listening && !session.liveSession) dive.send("audio", e.data);
     paint = !paint;
     if (!paint || !meter || document.hidden) return;
     meter.getByteFrequencyData(bins);
     const bars = $("micLevel").children;
     const levels = micBands(bins, meter.fftSize, meter.context.sampleRate);
-    const power = muted || playback.reading ? 0 : Math.max(...levels) - 0.14;
+    const power = muted || !listening ? 0 : Math.max(...levels) - 0.14;
     $("sun").style.transform = "scale(" + (1 + power * 0.13) + ")";
     for (let i = 0; i < bars.length; i++)
       bars[i].style.transform = "scaleY(" + levels[i] + ")";
