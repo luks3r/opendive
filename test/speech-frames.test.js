@@ -64,5 +64,42 @@ test("no speculative access without a target, no fallback on failure or focus ch
   frames.start();
   const preview = frames.finish();
   target = 2;
-  assert.throws(preview.check, /окно/);
+  assert.equal(preview.check(), false);
+  assert.equal(preview.read(), undefined);
+});
+
+test("returning from a Space mid-utterance still retires the captured frame", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let target = "display/7/42";
+  const frames = new SpeechFrames(
+    () => target,
+    async () => "stale",
+  );
+  frames.start();
+  await tick();
+  target = undefined;
+  t.mock.timers.tick(160);
+  target = "display/7/42";
+  const preview = frames.finish();
+  assert.equal(preview.check(), false);
+  assert.equal(preview.read(), undefined);
+  assert.equal(await preview.wait(new AbortController().signal), true);
+  assert.equal(preview.check(), true);
+});
+test("a second window of the same app cannot take over a waiting command", async (t) => {
+  let target = "display/7/42",
+    now = 0;
+  t.mock.method(performance, "now", () => now);
+  const frames = new SpeechFrames(
+    () => target,
+    async () => "stale",
+  );
+  frames.start();
+  const preview = frames.finish();
+  target = "display/7/43";
+  assert.equal(preview.check(), false);
+  const wait = preview.wait(new AbortController().signal);
+  now = 20100;
+  assert.equal(await wait, false);
+  assert.equal(preview.check(), false);
 });

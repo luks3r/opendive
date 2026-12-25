@@ -2708,6 +2708,10 @@ function connect() {
     if (!pid || pid === process.pid) return;
     const display = primary().id;
     const win = driver.previewWindow(display, pid);
+    if (!win && systemPreferences.getMediaAccessStatus("screen") === "denied")
+      throw Error(
+        "Нет доступа к записи экрана. Проверьте разрешения macOS для OpenDive Dialog.",
+      );
     if (win) return [epoch, reviewCount(), display, pid, win].join("/");
   }
   function scanFeed(args) {

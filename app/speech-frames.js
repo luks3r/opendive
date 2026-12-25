@@ -1,3 +1,5 @@
+const { setTimeout: delay } = require("node:timers/promises");
+
 // The recognizer owns the lifetime of a preview. No capture backlog, even
 // when a new utterance starts while macOS is still returning the previous one.
 class SpeechFrames {
@@ -52,18 +54,38 @@ class SpeechFrames {
     const turn = this.turn;
     if (!turn) return;
 
-    const check = () => {
+    const matches = () => {
       if (this.turn !== turn) throw new DOMException("Cancelled", "AbortError");
       if (turn.error) throw turn.error;
-      if (turn.changed || (turn.target && turn.target !== this.target()))
-        throw Error(
-          "Активное окно или доступ к экрану изменились. Повторите команду.",
-        );
+      return !turn.target || turn.target === this.target();
     };
     let latest = turn.latest;
     turn.latest = null;
+    let deadline;
     return {
-      check,
+      check: () => {
+        if (matches() && !turn.changed) return true;
+        latest = null;
+        return false;
+      },
+      // Never rebind a spoken action to the window on a different Space.
+      // Share a single wait budget across recognition and the first request.
+      wait: async (signal) => {
+        deadline ??= performance.now() + 20000;
+        let stable;
+        while (performance.now() < deadline) {
+          signal.throwIfAborted();
+          if (matches()) {
+            stable ??= performance.now();
+            if (performance.now() - stable >= 250) {
+              turn.changed = false;
+              return true;
+            }
+          } else stable = undefined;
+          await delay(100, undefined, { signal });
+        }
+        return false;
+      },
       read: () => {
         const current = latest;
         latest = null;

@@ -319,3 +319,64 @@ test("cancelled hold drops the entire draft, including late worker results", (t)
   assert.equal(partials.at(-1), "");
   assert.deepEqual(turns, []);
 });
+
+test("Space change during observation sends only fresh pixels and hints with the original prompt", async (t) => {
+  const { client, speech, errors } = fixture(t);
+  const SpeechFrames = require("../app/speech-frames");
+  let target = 42,
+    reads = 0;
+  client.speechFrames = new SpeechFrames(
+    () => target,
+    async () => "old",
+  );
+  client.workflow = undefined;
+  const bodies = [];
+  const done = Promise.withResolvers();
+  client.done = () => done.resolve();
+  client.frame = async (_, preview) => {
+    reads++;
+    return (await preview.read()) || "fresh";
+  };
+  client.observe = async (frame) => {
+    if (frame === "old") target = 43;
+    return "hint-" + frame;
+  };
+  client.status = (status) => {
+    if (status.startsWith("Жду")) target = 42;
+  };
+  client.request = async (_, options) => {
+    bodies.push(JSON.parse(options.body));
+    return Response.json({ choices: [{ message: { content: "Готово" } }] });
+  };
+  speech.event(0, "start", "");
+  speech.event(0, "final", "что видно на экране");
+  await done.promise;
+  assert.deepEqual(errors, []);
+  assert.equal(reads, 2);
+  assert.equal(bodies.length, 1);
+  assert.deepEqual(bodies[0].messages.at(-1).content, [
+    { type: "text", text: "что видно на экране" },
+    { type: "text", text: "hint-fresh" },
+    { type: "image_url", image_url: { url: "fresh" } },
+  ]);
+  assert.doesNotMatch(JSON.stringify(bodies), /hint-old/);
+});
+test("new speech cancels the command waiting for the original Space", async (t) => {
+  const { client, speech, errors, turns } = fixture(t);
+  const SpeechFrames = require("../app/speech-frames");
+  let target = 42;
+  client.speechFrames = new SpeechFrames(
+    () => target,
+    async () => "image",
+  );
+  speech.event(0, "start", "");
+  target = 43;
+  speech.event(0, "final", "открой ленту");
+  await tick();
+  assert.deepEqual(turns, []);
+  speech.event(0, "start", "");
+  speech.event(0, "final", "другая задача");
+  await tick();
+  assert.deepEqual(turns, ["другая задача"]);
+  assert.deepEqual(errors, []);
+});

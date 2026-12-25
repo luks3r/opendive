@@ -97,6 +97,13 @@ class ChatCompletions {
     const endpoint = this.constructor.endpoint ?? this.endpoint;
     const turn = new AbortController();
     this.turn = turn;
+    const waitForWindow = async () => {
+      this.status("Жду возвращения в исходное окно…");
+      const ready = await speechFrame.wait(turn.signal);
+      turn.signal.throwIfAborted();
+      if (!ready) this.done("Исходное окно не вернулось. Команда отменена.");
+      return ready;
+    };
     try {
       if (spoken || (audio && this.speech.recognize)) {
         this.arm();
@@ -117,7 +124,9 @@ class ChatCompletions {
           this.done("Остановлено");
           return;
         }
-        speechFrame?.check();
+        if (speechFrame && !speechFrame.check() && !(await waitForWindow()))
+          return;
+        if (turn.signal.aborted) return;
         if (revision) text = revision(text);
         this.goalKnown?.(text);
         const workflow = this.workflow?.(text);
@@ -163,7 +172,8 @@ class ChatCompletions {
       let review;
       let reserved = 0;
       const seen = new Set();
-      for (let i = 0; ; i++) {
+      let i = 0;
+      for (;;) {
         this.arm();
         const timed = process.env.OPENDIVE_TIMINGS === "1";
         const started = timed && performance.now();
@@ -201,7 +211,13 @@ class ChatCompletions {
           tools.some((t) => t.name === "browser_pointer")
         )
           tools = [...tools, require("./phi").scanTool];
-        if (!dialogue) speechFrame?.check();
+        if (!dialogue && speechFrame && !speechFrame.check()) {
+          // A Space transition during capture invalidates both image and AX hints.
+          // Rebuild only this observation, without replaying shortcuts or input.
+          messages.pop();
+          if (!(await waitForWindow()) || turn.signal.aborted) return;
+          continue;
+        }
         speechFrame = undefined;
         this.status("Thinking…");
         const requestSignal = AbortSignal.any([
@@ -344,6 +360,7 @@ class ChatCompletions {
           .slice(rejection ? 0 : 1)
           .flatMap((b) => b.steps || []);
         if (unsent.length) this.defer?.(unsent);
+        i++;
         messages.at(-1).content.splice(1);
         messages.push(
           message,
