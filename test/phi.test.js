@@ -558,3 +558,28 @@ test("visible YouTube titles survive recycling, filter overlays and stop on repe
   });
   assert.equal(search.dispatched, true);
 });
+
+test("transient Phi pop-out only retries discovery and invalidates queued input", async () => {
+  const f = await fixture();
+  const popup = { ...win, window_id: 55 };
+  let queries = 0;
+  Object.defineProperty(f, "windows", {
+    get: () => (++queries % 2 ? [popup, win] : [win]),
+  });
+  const view = await f.read();
+  assert.equal(queries, 2);
+  await assert.rejects(f.scroll(view), { code: "MCP_NO_INPUT" });
+  assert.equal(queries, 4);
+  assert.deepEqual(f.sent, []);
+  assert.equal((await f.scroll(view)).dispatched, false);
+  assert.ok((await f.read()).regions.length);
+});
+test("interruption during a Phi pop-out cancels discovery without input", async () => {
+  const f = await fixture();
+  f.windows = [win, { ...win, window_id: 55 }];
+  const pending = f.scroll(f.session.result);
+  await new Promise((resolve) => setImmediate(resolve));
+  f.controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(f.sent, []);
+});

@@ -110,7 +110,7 @@ const {
 } = require("./controls/review");
 
 const { portalDisplay, portalSource } = require("./gnome");
-const { createShare, primarySource } = require("./share");
+const { createShare, primarySource, watchPrimary } = require("./share");
 const { Login, LOGIN_FLAG } = require("./login");
 const {
   pointerMode,
@@ -4017,9 +4017,10 @@ else
       )
         show();
     });
-    function displayChanged(_event, _display, metrics) {
+    const primaryUnchanged = mac && watchPrimary(primary);
+    function displayChanged(metrics, removedId) {
       if (bar.isDestroyed()) return;
-      if (onlyRoom(metrics)) {
+      if (mac ? primaryUnchanged(removedId) : onlyRoom(metrics)) {
         position();
         return visuals.position();
       }
@@ -4035,9 +4036,13 @@ else
         stop(tr("Display changed. Ask again."));
       position();
     }
-    screen.on("display-metrics-changed", displayChanged);
-    screen.on("display-removed", displayChanged);
-    if (waylandOnly) screen.on("display-added", displayChanged);
+    screen.on("display-metrics-changed", (_, display, metrics) =>
+      displayChanged(metrics),
+    );
+    screen.on("display-removed", (_, display) =>
+      displayChanged(undefined, display.id),
+    );
+    if (mac || waylandOnly) screen.on("display-added", () => displayChanged());
     // A login launch waits in the tray; the shortcut and tray menu still work.
     function onBarReady() {
       if (barReady || bar.isDestroyed()) return;

@@ -1,3 +1,4 @@
+const { setTimeout: delay } = require("node:timers/promises");
 const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { accessSync, constants } = require("node:fs");
@@ -401,16 +402,34 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
   const target_id = "phi-" + randomUUID();
   let tab, page, stalled;
   async function execute(request, sig) {
-    sig.throwIfAborted();
-    const { windows } = await desktop.call(
-      "list_windows",
-      { on_screen_only: true },
-      sig,
-    );
-    const visible = windows.filter((w) => w.pid === pid && visibleWindow(w));
-    if (visible.length !== 1 || visible[0].window_id !== window_id)
-      throw Error("Оставьте одно видимое окно Phi.");
-    sig.throwIfAborted();
+    // A transient pop-out can briefly appear as a second native Phi window.
+    // Retry only window enumeration, never the action or a permission refusal.
+    const waits = [100, 250, 500, 800];
+    for (let attempt = 0; ; attempt++) {
+      sig.throwIfAborted();
+      if (attempt) await delay(waits[attempt - 1], undefined, { signal: sig });
+      const { windows } = await desktop.call(
+        "list_windows",
+        { on_screen_only: true },
+        sig,
+      );
+      sig.throwIfAborted();
+      const visible = windows.filter((w) => w.pid === pid && visibleWindow(w));
+      if (!visible.some((w) => w.window_id === window_id))
+        throw Error("Исходное окно Phi больше не видно.");
+      if (visible.length === 1) {
+        if (attempt && request.action !== "read")
+          throw Object.assign(
+            Error(
+              "No input sent. A Phi popup interrupted the action. Read the original tab again for fresh controls.",
+            ),
+            { code: "MCP_NO_INPUT" },
+          );
+        break;
+      }
+      if (attempt === waits.length)
+        throw Error("Оставьте одно видимое окно Phi.");
+    }
     const result = await invoke({ ...request, expected: tab }, sig);
     sig.throwIfAborted();
     tab = result.tab;
