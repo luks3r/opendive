@@ -369,10 +369,17 @@ class Cua {
         });
         await this.request("set_agent_cursor_motion", {
           session: label,
-          style: "signature_arc",
+          style:
+            process.platform === "darwin" && !slow
+              ? "adaptive"
+              : "signature_arc",
           idle_hide_ms: 4000,
           timing: "fixed",
-          glide_duration_ms: slow ? 540 : 180,
+          glide_duration_ms: slow
+            ? 540
+            : process.platform === "darwin"
+              ? 120
+              : 180,
           effects: { ripple: "on", glow: "on" },
         });
       }

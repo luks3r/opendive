@@ -35,11 +35,16 @@ async function fixture() {
     root,
   };
   const page = {
+    URL,
+    get location() {
+      return new URL(f.tab.url);
+    },
     innerWidth: 1000,
     innerHeight: 800,
     getComputedStyle: () => ({ overflowY: "auto" }),
     document: {
       scrollingElement: root,
+      querySelectorAll: () => f.links?.() || [],
       elementFromPoint: (x) => (x > 300 && x < 700 ? panel : root),
     },
   };
@@ -93,7 +98,7 @@ async function fixture() {
       f.tab.url = url;
     },
     openTab: (url) => {
-      f.tab = { targetId: "b", url };
+      f.tab = { targetId: f.tab.targetId === "a" ? "b" : "c", url };
       return f.tab;
     },
   };
@@ -499,4 +504,57 @@ test("Russian speech onset cancels an active scan before the next gesture", asyn
   );
   assert.equal(prior.signal.aborted, true);
   assert.equal(f.sent.length, 1);
+});
+
+test("visible YouTube titles survive recycling, filter overlays and stop on repeated video IDs", async () => {
+  const f = await fixture();
+  f.panel.scrollHeight = 5000;
+  const yt = "https://www.youtube.com";
+  const first = yt + "/watch?v=12345678901";
+  function link(href, title, covered = false) {
+    return {
+      href,
+      title,
+      parentElement: f.panel,
+      contains: (el) => !covered && el === f.panel,
+      getBoundingClientRect: () => ({
+        left: 450,
+        top: 200,
+        width: 100,
+        height: 20,
+      }),
+    };
+  }
+  f.links = () => [
+    link(first + "&list=private&t=42", "Космос"),
+    link(first, "Повтор"),
+    link(yt + "/watch?v=11111111111", "Реклама", true),
+    link(yt + "/watch?v=22222222222", "1:30"),
+    link(origin + "watch?v=33333333333", "Другая площадка"),
+    ...(f.panel.scrollTop ? [link(yt + "/shorts/abcdefghijk", "Марс")] : []),
+  ];
+  const opened = await f.call("phi_tab", {
+    action: "open",
+    url: yt + "/feed/history",
+  });
+  f.idsForTab.tab_id = opened.tab_id;
+  f.tick = () => {
+    f.panel.innerText = String(f.panel.scrollTop);
+  };
+  const result = await f.session.scan(
+    { ...f.idsForTab, ref: opened.regions[0].ref },
+    f.controller.signal,
+    (p) => f.call("browser_pointer", p),
+  );
+  assert.deepEqual(result.videos, [
+    { title: "Космос", url: first },
+    { title: "Марс", url: yt + "/watch?v=abcdefghijk" },
+  ]);
+  assert.equal(f.sent.length, 2);
+  assert.doesNotMatch(JSON.stringify(result), /private/);
+  const search = await f.call("phi_tab", {
+    action: "open",
+    url: yt + "/results?search_query=mars",
+  });
+  assert.equal(search.dispatched, true);
 });

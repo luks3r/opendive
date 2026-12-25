@@ -51,3 +51,11 @@ With NanoGPT or Custom Gateway and visible Phi enabled, the model can request `p
 Each move must advance the same region and reveal new sampled text. Changes in a sidebar do not count. The model receives deduplicated excerpts from that scan, the observed page URL, fresh region refs and the usual latest screenshot. The excerpts are untrusted page data. The agent can inspect a result with a fresh read, change strategy or compare findings across sources. Screenshots between gestures are not sent, so a scan can miss images, videos, short-lived posts or unsampled text. For visual searches or stopping at a particular item, use individual scrolls.
 
 Try “Полистай несколько экранов этой ленты, сравни два разных мнения о релизе и дай ссылки на источники”. A search result snippet by itself may be incomplete. Check the cited pages and whether the answer describes gaps. The model decides which tools to call and when it has enough evidence.
+
+## YouTube в OpenDive Dialog
+
+Попробуйте «Посмотри мою недавнюю историю YouTube и найди три похожих ролика, которых в ней нет. Дай ссылки и коротко объясни выбор». Для этого нужны видимый Phi, вход на YouTube и доступная история просмотров. Если история отключена, назовите примеры роликов.
+
+Модель получает инструкцию открывать историю для такого запроса в отдельной видимой вкладке. Заголовки и ссылки, как и остальное наблюдаемое содержимое страницы, передаются выбранному провайдеру. OpenDive не подключается к Memory Graph Phi. Выборка ограничена видимой частью страницы и не доказывает, что пользователь никогда не видел конкретный ролик.
+
+На YouTube один вызов `phi_scan` собирает до десяти карточек из исходного кадра и каждого из трёх следующих экранов. Для каждой прокрутки остаются в силе обычные проверки и прерывания. Ссылки объединяются по ID ролика в пределах вызова. Если новых ID нет, просмотр останавливается. Сравнение истории с поисковой выдачей и выбор рекомендаций выполняет основная модель.
