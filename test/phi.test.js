@@ -274,3 +274,11 @@ test("Phi-only tab action goes through desktop approval and URL validation", asy
   assert.match(await open(origin + "item"), /item/);
   assert.equal(reviews, 1);
 });
+
+test("Phi filters untitled macOS toolbar strips but keeps ambiguous windows", () => {
+  const strip = { ...win, title: "", bounds: { height: 47, width: 1512 } };
+  assert.equal(phi.visibleWindow(strip), false);
+  assert.equal(phi.visibleWindow({ ...strip, title: "Tab" }), true);
+  assert.equal(phi.visibleWindow({ ...strip, bounds: { height: 949 } }), true);
+  assert.equal(phi.visibleWindow(win), true);
+});

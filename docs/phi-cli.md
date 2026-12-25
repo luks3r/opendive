@@ -1,6 +1,6 @@
 # Visible Phi Browser on macOS
 
-This experimental backend uses the selected HTTPS tab of one visible, ordinary Phi window. It does not create an agent Space or a shadow window. Tested against the command surface of Phi 2.21.0 and Phi CLI 0.5.0 on Apple silicon. Live desktop and speech verification are still pending.
+This experimental backend uses the selected HTTPS tab of one visible, ordinary Phi window. It does not create an agent Space or a shadow window. Tested against the command surface of Phi 2.21.0 and Phi CLI 0.5.0 on Apple silicon. Verified visible window binding, main page scrolling and nested scrolling on the Phi CLI help page on macOS. End-to-end voice control is still pending.
 
 ## Setup
 
@@ -39,6 +39,7 @@ Each step runs one fixed `phi script` on stdin. The CLI loads the helpers shippe
 node --test test/phi.test.js test/browser.test.js
 node scripts/check-phi.js --live
 node scripts/check-phi.js --live --scroll
+PHI_TEST_URL=https://phibrowser.com/help/phi-cli/ node scripts/check-phi.js --live --scroll --nested
 ```
 
-The first command uses simulated windows and the actual generated runner script. The other commands require the local desktop driver and a selected test page. They run without a model and print counts and scroll geometry only. The last command sends one downward wheel gesture to the first region with room to scroll and verifies its position with a fresh read. Run it on a long page and again with a nested feed centered in the viewport. Check visually that the intended area moved. For a voice check, interrupt a Russian feed request during scrolling, confirm input stops, then ask for a different search. Verify the original tab remains open.
+The first command uses simulated windows and the actual generated runner script. The other commands require the local desktop driver and a selected test page. They run without a model and print counts and scroll geometry only. The scroll check sends one downward wheel gesture to the first region with room to scroll and verifies its position with a fresh read. The last command requires the specified test page and selects a nested region. Check visually that the intended area moved. For a voice check, interrupt a Russian feed request during scrolling, confirm input stops, then ask for a different search. Verify the original tab remains open.

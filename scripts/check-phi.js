@@ -27,10 +27,7 @@ async function main() {
       { on_screen_only: true },
       signal,
     );
-    const candidates = windows.filter(
-      (w) =>
-        phi.matches(w.app_name) && !w.minimized && w.is_on_screen !== false,
-    );
+    const candidates = windows.filter(phi.visibleWindow);
     if (candidates.length !== 1)
       throw Error("Expected one visible Phi window.");
     const { pid, window_id } = candidates[0];
@@ -39,6 +36,8 @@ async function main() {
       { pid, window_id },
       signal,
     );
+    if (process.env.PHI_TEST_URL && tabs[0].url !== process.env.PHI_TEST_URL)
+      throw Error("Different test page selected.");
     const ids = { target_id, tab_id: tabs[0].tab_id };
     const read = () => access.call("get_browser_state", ids, signal);
     const view = await read();
@@ -47,7 +46,11 @@ async function main() {
       regions: view.regions.map(({ x, y, top, max }) => ({ x, y, top, max })),
     });
     if (!process.argv.includes("--scroll")) return;
-    const region = view.regions.find((r) => r.top < r.max);
+    const region = view.regions.find(
+      (r) =>
+        r.top < r.max &&
+        (!process.argv.includes("--nested") || r.name !== "page"),
+    );
     if (!region) throw Error("No region with room to scroll down.");
     const result = await access.call(
       "browser_pointer",
