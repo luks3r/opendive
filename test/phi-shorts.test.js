@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const { setImmediate: tick } = require("node:timers/promises");
-const { worker, player, batch, intent, shortId } = require("../app/phi-shorts");
+const { worker, player, batch, valid, shortId } = require("../app/phi-shorts");
 const { CustomGateway } = require("../app/vercel");
 const { Access } = require("../app/browser");
 const url = "https://www.youtube.com/shorts/abcdefghijk";
@@ -12,19 +12,16 @@ const tabs = Array.from({ length: 5 }, (_, i) => ({
   id: String(i),
   video: "abcdefghij" + i,
 }));
-test("explicit pause and visual requests ignore unrelated or compound phrases", () => {
-  assert.equal(intent("Поставь их всех на паузу."), "recent");
-  assert.equal(intent("Поставь все шорты на паузу"), "pause");
-  assert.equal(intent("Поставь на паузу все открытые Shorts"), "pause");
-  assert.equal(intent("Сравни три открытые шортсы по кадрам"), "frames");
-  assert.equal(intent("Посмотри, что происходит в этих шортсах?"), "frames");
-  for (const s of [
-    "Не поставь их на паузу",
-    "поставь их на паузу и открой почту",
-    "сравни мои фото",
-    "поставь этот шортс на паузу",
+test("the executor accepts only structured choices and never accepts arbitrary targets", () => {
+  const args = { action: "pause", scope: "recent", finish: true };
+  assert.ok(valid(args));
+  for (const change of [
+    { action: "play" },
+    { scope: "any" },
+    { finish: "true" },
+    { target_id: "other" },
   ])
-    assert.equal(intent(s), undefined);
+    assert.ok(!valid({ ...args, ...change }));
   assert.equal(shortId(url + "?feature=share"), "abcdefghijk");
   assert.equal(
     shortId(url.replace("youtube.com", "youtube.com.example.org")),
@@ -95,9 +92,9 @@ function runner({
     js: (expr) => vm.runInNewContext(expr, page),
   };
   return {
-    run: (pause) =>
+    run: (pause, capture = false) =>
       vm.runInNewContext(
-        `(${worker})(${JSON.stringify({ window: 5, space: "s", id: "t", video: "abcdefghijk", pause })},${shortId},${JSON.stringify(String(player))})`,
+        `(${worker})(${JSON.stringify({ window: 5, space: "s", id: "t", video: "abcdefghijk", pause, capture })},${shortId},${JSON.stringify(String(player))})`,
         context,
       ),
     stats: () => [selected, pauses],
@@ -156,7 +153,7 @@ test("pronoun scope only includes matching tab and video IDs returned by the bro
   access.phi = { call: async () => ({ dispatched: true, url, tab_id: "t" }) };
   await access.call("phi_tab", { action: "open", tab_id: "old" }, signal);
   const observed = [];
-  await batch("recent", access.openedShorts.ids, signal, async (req) => {
+  await batch("pause", access.openedShorts.ids, signal, async (req) => {
     if (!req)
       return {
         tabs: [
@@ -171,9 +168,10 @@ test("pronoun scope only includes matching tab and video IDs returned by the bro
   });
   assert.deepEqual(observed, ["t"]);
 });
-test("one spoken pause skips inference; three tabs use a single image request with no desktop or tools", async (t) => {
-  let requests = 0;
-  const done = [];
+function planner(t, replies) {
+  const requests = [],
+    operations = [],
+    done = [];
   const client = new CustomGateway(
     "",
     {
@@ -182,37 +180,142 @@ test("one spoken pause skips inference; three tabs use a single image request wi
       status() {},
       cancel() {},
       error: assert.fail,
-      frame: assert.fail,
+      frame: async () => "screen",
       act: assert.fail,
+      recentShorts: () => 3,
       done: (m) => done.push(m),
-      shorts: (text, sig) =>
-        batch(intent(text), null, sig, async (req) =>
-          !req
-            ? { tabs: tabs.slice(0, 3) }
-            : req.pause
-              ? { paused: true }
-              : { frames: [{ image, time: 1 }] },
-        ),
+      shorts: async (args, sig, limit) => {
+        operations.push(args);
+        return batch(
+          args.action,
+          new Map(tabs.slice(0, 3).map((t) => [t.id, t.video])),
+          sig,
+          async (req) =>
+            !req
+              ? { tabs }
+              : {
+                  paused: req.pause,
+                  frames: req.capture ? [{ image, time: 1 }] : [],
+                },
+          { limit },
+        );
+      },
     },
     async (_, options) => {
-      requests++;
-      const body = JSON.parse(options.body);
-      assert.equal(body.tools, undefined);
-      assert.equal(
-        body.messages.at(-1).content.filter((c) => c.type === "image_url")
-          .length,
-        3,
-      );
-      return Response.json({
-        choices: [{ message: { content: "Сравнение" } }],
-      });
+      requests.push(JSON.parse(options.body));
+      const reply = replies.shift();
+      const message =
+        typeof reply === "string"
+          ? { content: reply }
+          : {
+              role: "assistant",
+              tool_calls: [
+                {
+                  id: String(requests.length),
+                  type: "function",
+                  function: {
+                    name: "phi_shorts",
+                    arguments: JSON.stringify(reply),
+                  },
+                },
+              ],
+            };
+      return Response.json({ choices: [{ message }] });
     },
   );
   t.after(() => client.close());
-  await client.runTurn("Поставь все шортсы на паузу", { spoken: true });
-  assert.equal(requests, 0);
+  return { client, requests, operations, done };
+}
+test("a paraphrase uses one planner call, then a verified local reply without another inference", async (t) => {
+  const cmd =
+    "Слушай, пусть пока замрут те ролики, которые ты только что открыл";
+  const { client, requests, operations, done } = planner(t, [
+    { action: "pause", scope: "recent", finish: true },
+  ]);
+  await client.runTurn(cmd, { spoken: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].messages.at(-1).content[0].text, cmd);
+  assert.match(
+    requests[0].tools.find((t) => t.function.name === "phi_shorts").function
+      .description,
+    /Recent group: 3/,
+  );
+  assert.equal(operations.length, 1);
   assert.match(done[0], /3 из 3/);
-  await client.runTurn("Сравни открытые Shorts", { spoken: true });
-  assert.equal(requests, 1);
-  assert.equal(done[1], "Сравнение");
+});
+test("even the old literal command cannot dispatch on its own", async (t) => {
+  const { client, operations, done } = planner(t, ["Какие именно?"]);
+  await client.runTurn("Поставь все шортсы на паузу", { spoken: true });
+  assert.equal(operations.length, 0);
+  assert.equal(done[0], "Какие именно?");
+});
+test("compound voice request continues from a pause to a single multimodal comparison", async (t) => {
+  const { client, requests, done, operations } = planner(t, [
+    { action: "pause", scope: "recent", finish: false },
+    { action: "frames", scope: "recent", finish: true },
+    "Сравнение",
+  ]);
+  await client.runTurn("Останови их и расскажи, что в кадре у каждого", {
+    spoken: true,
+  });
+  assert.deepEqual(
+    operations.map((a) => a.action),
+    ["pause", "frames"],
+  );
+  assert.match(requests[1].messages.at(-2).content, /3 из 3/);
+  const final = requests.at(-1);
+  assert.equal(final.tools, undefined);
+  assert.deepEqual(
+    final.messages
+      .at(-1)
+      .content.filter((c) => c.type === "image_url")
+      .map((c) => c.image_url.url),
+    [image, image, image],
+  );
+  assert.equal(done[0], "Сравнение");
+});
+test("invalid arguments and a repeated action cannot widen the group", async (t) => {
+  const { client, operations } = planner(t, [
+    { action: "pause", scope: "bad", finish: true },
+    { action: "pause", scope: "recent", finish: false },
+    { action: "pause", scope: "all", finish: true },
+    "Готово",
+  ]);
+  await client.ask("Притормози те ролики");
+  assert.equal(operations.length, 1);
+  assert.equal(operations[0].scope, "recent");
+});
+test("no video commands if the window changed or the operation exceeds the budget", async () => {
+  const run = async (req) => {
+    assert.equal(req, null);
+    return { tabs, window: 1, space: "a" };
+  };
+  await assert.rejects(
+    batch("pause", null, signal, run, { owner: { window: 2, space: "a" } }),
+    /изменилось/,
+  );
+  assert.equal(
+    (await batch("pause", null, signal, run, { limit: 2 })).partial,
+    true,
+  );
+});
+test("combined operation takes a still after verifying pause and saves a planning round", async (t) => {
+  const r = runner();
+  const result = await r.run(true, true);
+  assert.equal(result.paused, true);
+  assert.equal(result.frames.length, 1);
+  assert.deepEqual(r.stats(), ["t", 1]);
+  const { client, requests, operations } = planner(t, [
+    { action: "pause_and_frames", scope: "recent", finish: true },
+    "Описание",
+  ]);
+  await client.ask("Замри на этом моменте во всех трёх и расскажи, что видишь");
+  assert.equal(operations.length, 1);
+  assert.equal(requests.length, 2);
+  assert.match(requests[1].messages.at(-2).content, /3 из 3/);
+  assert.equal(
+    requests[1].messages.at(-1).content.filter((x) => x.type === "image_url")
+      .length,
+    3,
+  );
 });

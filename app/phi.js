@@ -411,6 +411,7 @@ const backgroundTools = [
   "browser_navigate",
   "phi_tab",
   "phi_scan",
+  "phi_shorts",
   "bring_to_front",
 ];
 function backgroundHint({ pin, scope }) {
@@ -612,6 +613,7 @@ async function bind(
     },
     pid,
     pin,
+    owner: { space: tab.space, window: tab.window },
     get scope() {
       return { target_id, tab_id: tab.id };
     },

@@ -1,41 +1,40 @@
 const { runScript } = require("./phi");
 
-// Only standalone requests are eligible. Pronouns refer to the last group
-// actually opened by the agent, never to every tab in the user's browser.
-function intent(text) {
-  const cmd = text
-    ?.trim()
-    .toLowerCase()
-    .replace(/[.,!?]+$/, "")
-    .replace(/,/g, "")
-    .replace(/ё/g, "е")
-    .replace(/\s+/g, " ");
-  if (!cmd) return;
-  const pause =
-    /^(?:поставь|поставить|поставьте) (?:на паузу (.+)|(.+) на паузу)$/.exec(
-      cmd,
-    );
-  if (pause) {
-    const target = pause[1] || pause[2];
-    if (
-      /^(?:их(?: всех| все)?|все их|все|все (?:эти )?(?:ролики|видео)|все эти шортс?ы)$/.test(
-        target,
-      )
-    )
-      return "recent";
-    if (
-      /^все (?:открытые )?(?:ютуб )?(?:шортс?[ыи]?|shorts)(?: (?:ютуба|youtube|во всех вкладках))?$/.test(
-        target,
-      )
-    )
-      return "pause";
-  }
-  if (
-    /^(?:сравни|опиши|посмотри|проанализируй|(?:(?:посмотри|расскажи|опиши) )?что (?:происходит|видно|изображено) в) (?:визуально )?(?:(?:все|три|открытые|эти|этих|трех|открытых) )*(?:шортс?(?:ах|ы|и|а)?|shorts)(?: (?:визуально|по кадрам|во вкладках|на экране))?$/.test(
-      cmd,
-    )
-  )
-    return "frames";
+// The planner interprets the user's words in context. Only this bounded
+// operation crosses into the local executor; never pass model code or IDs.
+const actions = ["pause", "frames", "pause_and_frames"];
+function tool(count) {
+  return {
+    type: "function",
+    name: "phi_shorts",
+    description:
+      "Prefer this single parallel operation for YouTube Shorts in Phi. No window binding needed. Pause up to 12 or inspect actual video frames from up to 3 tabs. Use pause_and_frames only when both pausing and visual inspection are requested. " +
+      (count
+        ? "Recent group: " +
+          count +
+          " Shorts opened by the agent. Use recent for references like them or those."
+        : "No recent group. Clarify ambiguous references.") +
+      " Use all only for an explicit request covering all open Shorts. Never expand a subset to all. Do not pause on a negative instruction. Set finish=true only when this completes the request, false for intermediate steps.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: actions },
+        scope: { type: "string", enum: ["recent", "all"] },
+        finish: { type: "boolean" },
+      },
+      required: ["action", "scope", "finish"],
+      additionalProperties: false,
+    },
+  };
+}
+function valid(args) {
+  return (
+    args &&
+    Object.keys(args).length === 3 &&
+    actions.includes(args.action) &&
+    ["recent", "all"].includes(args.scope) &&
+    typeof args.finish === "boolean"
+  );
 }
 
 function shortId(url) {
@@ -130,7 +129,10 @@ async function worker(request, identify, probe) {
     if (!(await read(true))?.paused) return {};
     await wait(0.1);
     // Verify without ever toggling or sending a second pause.
-    return { paused: (await read(null))?.paused === true };
+    const paused = (await read(null))?.paused === true;
+    if (!paused || !request.capture) return { paused };
+    const still = await read(false);
+    return { paused, frames: still?.paused ? [still] : [] };
   }
   const frames = [];
   for (let i = 0; i < 3; i++) {
@@ -151,21 +153,36 @@ function invoke(request, signal) {
   );
 }
 
-async function batch(action, recent, signal, run = invoke) {
+async function batch(
+  action,
+  recent,
+  signal,
+  run = invoke,
+  { owner, limit = 12 } = {},
+) {
+  if (!actions.includes(action)) throw Error("Unknown media action");
   signal.throwIfAborted();
   const { space, window, tabs } = await run(null, signal);
   signal.throwIfAborted();
-  const visual = action === "frames";
-  const selected =
-    action === "recent"
-      ? tabs.filter((t) => recent?.get(t.id) === t.video)
-      : tabs;
+  if (owner && (owner.space !== space || owner.window !== window))
+    throw Error("Окно Phi изменилось.");
+  const visual = action !== "pause";
+  const pause = action !== "frames";
+  const selected = recent
+    ? tabs.filter((t) => recent.get(t.id) === t.video)
+    : tabs;
   if (!selected.length)
     return {
       partial: true,
       message: "Не нашёл подходящих открытых Shorts в Phi.",
     };
-  const targets = selected.slice(0, visual ? 3 : 12);
+  const targets = selected.slice(0, pause ? 12 : 3);
+  if (targets.length > limit)
+    return {
+      partial: true,
+      message:
+        "Недостаточно шагов для всей группы Shorts. Действия не отправлены.",
+    };
   const output = [];
   for (let i = 0; i < targets.length; i += 3) {
     signal.throwIfAborted();
@@ -176,7 +193,12 @@ async function batch(action, recent, signal, run = invoke) {
       results = await Promise.all(
         targets
           .slice(i, i + 3)
-          .map((t) => run({ ...t, space, window, pause: !visual }, group)),
+          .map((t) =>
+            run(
+              { ...t, space, window, pause, capture: visual && i === 0 },
+              group,
+            ),
+          ),
       );
     } finally {
       stop.abort();
@@ -184,23 +206,26 @@ async function batch(action, recent, signal, run = invoke) {
     signal.throwIfAborted();
     output.push(...results);
   }
-  if (!visual) {
+  let summary;
+  if (pause) {
     const paused = output.filter((r) => r.paused === true).length;
-    const total = action === "recent" ? recent.size : selected.length;
-    return {
+    const total = recent?.size ?? selected.length;
+    summary = {
+      count: targets.length,
       message:
         `На паузе ${paused} из ${total} Shorts.` +
         (paused < total ? " Остальные не подтверждены." : ""),
       partial: paused !== total,
     };
   }
+  if (!visual) return summary;
   const content = [
     {
       type: "text",
-      text: `Sampled ${targets.length} of ${selected.length} open Shorts. Report coverage.`,
+      text: `Sampled ${Math.min(3, targets.length)} of ${recent?.size ?? selected.length} requested Shorts. Report coverage.`,
     },
   ];
-  for (const [index, result] of output.entries()) {
+  for (const [index, result] of output.slice(0, 3).entries()) {
     const frames =
       result.frames?.filter(
         (f) =>
@@ -220,8 +245,11 @@ async function batch(action, recent, signal, run = invoke) {
   if (!content.some((x) => x.type === "image_url"))
     return {
       partial: true,
-      message: "Кадры Shorts недоступны. Проверь, загрузились ли ролики.",
+      count: targets.length,
+      message:
+        (summary ? summary.message + " " : "") +
+        "Кадры Shorts недоступны. Проверь, загрузились ли ролики.",
     };
-  return { content };
+  return { ...summary, content, count: targets.length };
 }
-module.exports = { intent, shortId, player, worker, batch };
+module.exports = { tool, valid, shortId, player, worker, batch };

@@ -2737,7 +2737,17 @@ function connect() {
       );
     if (win) return [epoch, reviewCount(), display, pid, win].join("/");
   }
-  async function mediaBatch(action, recent, turn) {
+  function recentShorts() {
+    const recent = browserAccess.openedShorts;
+    return recent && Date.now() - recent.at <= 300000 ? recent.ids : undefined;
+  }
+  async function mediaBatch({ action, scope }, turn, limit) {
+    const recent = scope === "recent" ? recentShorts() : undefined;
+    if (scope === "recent" && !recent?.size)
+      return {
+        partial: true,
+        message: "Нет недавней группы Shorts. Уточни, какие вкладки нужны.",
+      };
     const signal = AbortSignal.any([guard.signal, turn]);
     if (pendingDispatch) await pendingDispatch.catch(() => {});
     signal.throwIfAborted();
@@ -2751,17 +2761,21 @@ function connect() {
       browserAccess.refused === guard.signal
     )
       throw Error("Нет доступа к вкладкам Phi.");
-    const label =
-      action === "frames"
-        ? "Прочитать кадры до трёх открытых Shorts и передать модели"
-        : action === "recent"
-          ? "Поставить на паузу Shorts, открытые агентом"
-          : "Поставить на паузу все открытые Shorts в окне Phi";
+    const label = [
+      recent ? "Shorts, открытые агентом" : "Все открытые Shorts в окне Phi",
+      action !== "frames" && "Поставить на паузу до 12 вкладок",
+      action !== "pause" && "Передать модели кадры из первых трёх вкладок",
+    ]
+      .filter(Boolean)
+      .join("\n");
     ensureTask();
+    status(
+      action === "frames" ? "Смотрю кадры Shorts…" : "Ставлю Shorts на паузу…",
+    );
     const entry = journal.step({
       action: "cua",
       text: JSON.stringify({
-        tool: action === "frames" ? "phi_short_frames" : "phi_pause_shorts",
+        tool: "phi_shorts_" + action,
       }),
     });
     showStep(entry);
@@ -2773,7 +2787,10 @@ function connect() {
       signal.throwIfAborted();
       if (!allowPhi() || live !== session) throw Error("Phi отключён.");
       journal.dispatch(entry);
-      const work = shorts.batch(action, recent, signal);
+      const work = shorts.batch(action, recent, signal, undefined, {
+        owner: taskPhi()?.owner,
+        limit,
+      });
       pendingDispatch = work;
       try {
         const result = await work;
@@ -2884,24 +2901,8 @@ function connect() {
           streamReplies: dialogBuild,
           scanPhi: autoBrowser && allowPhi() ? scanFeed : undefined,
           shorts:
-            dialogBuild && autoBrowser && allowPhi()
-              ? (text, turn) => {
-                  const action = shorts.intent(text);
-                  if (!action) return;
-                  const recent = browserAccess.openedShorts;
-                  if (
-                    action === "recent" &&
-                    (!recent || Date.now() - recent.at > 300000)
-                  )
-                    return;
-                  status(
-                    action === "frames"
-                      ? "Смотрю кадры Shorts…"
-                      : "Ставлю Shorts на паузу…",
-                  );
-                  return mediaBatch(action, recent?.ids, turn);
-                }
-              : undefined,
+            dialogBuild && autoBrowser && allowPhi() ? mediaBatch : undefined,
+          recentShorts: () => recentShorts()?.size || 0,
           scopedTools: (tools) =>
             taskPhi()?.pin.scoped
               ? tools.filter((t) => phi.backgroundTools.includes(t.name))
