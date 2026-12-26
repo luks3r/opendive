@@ -397,15 +397,139 @@ function run(request, signal) {
   });
 }
 
-async function bind(desktop, win, signal, invoke = run, query = "") {
+const backgroundTools = [
+  "get_browser_state",
+  "browser_click",
+  "browser_type",
+  "browser_pointer",
+  "browser_navigate",
+  "phi_tab",
+  "phi_scan",
+  "bring_to_front",
+];
+function backgroundHint({ pin, scope }) {
+  return (
+    "Pinned Phi on another macOS Space. Image is a placeholder. Continue the same task through browser tools only with " +
+    JSON.stringify(scope) +
+    ". Do not interrupt the user's other desktop. Only if visual or system input is required or the user requests a tour, bring_to_front with pid " +
+    pin.pid +
+    " and window_id " +
+    pin.window_id +
+    " and verify a fresh screen before desktop actions."
+  );
+}
+const showRequest = (text) =>
+  /^(?:покажи(?: мне)?(?: окно (?:фи|phi|браузера)|,? где ты работаешь|,? где ты это делаешь| свою работу)|переключи меня (?:на (?:свой|этот|тот) (?:спейс|рабочий стол)(?:,? где ты (?:работаешь|это вс[её] делаешь))?|в (?:фи|phi))|(?:устрой|проведи)(?: мне)? экскурсию по (?:своим изменениям|результатам))[.!?]*$/iu.test(
+    text.trim(),
+  );
+
+// A macOS Space is independent of the Phi Space checked by round().
+// Only follow an ordinary window originally visible on exactly one Space.
+function spacePin(desktop, win, signal) {
+  const { pid, window_id, space_ids } = win;
+  if (
+    !visibleWindow(win) ||
+    win.layer !== 0 ||
+    win.on_current_space !== true ||
+    win.is_on_screen !== true ||
+    space_ids?.length !== 1 ||
+    !Number.isSafeInteger(space_ids[0]) ||
+    space_ids[0] <= 0 ||
+    win.current_space_id !== space_ids[0]
+  )
+    return;
+  const space = space_ids[0];
+  return {
+    signal,
+    pid,
+    window_id,
+    async frame(capture, placeholder) {
+      this.scoped = await this.away(signal);
+      if (this.scoped) return placeholder();
+      const image = await capture();
+      this.scoped = await this.away(signal);
+      return this.scoped ? placeholder() : image;
+    },
+    async away(sig) {
+      // During Mission Control, visibility and Space IDs can briefly disagree.
+      for (const ms of [0, 120, 240, 480]) {
+        sig.throwIfAborted();
+        if (ms) await delay(ms, undefined, { signal: sig });
+        const { windows } = await desktop.call(
+          "list_windows",
+          { pid, on_screen_only: false },
+          sig,
+        );
+        sig.throwIfAborted();
+        const current = windows.find(
+          (w) => w.pid === pid && w.window_id === window_id,
+        );
+        if (
+          current &&
+          (!matches(current.app_name) ||
+            current.minimized ||
+            current.space_ids?.length > 1 ||
+            (current.space_ids?.length === 1 && current.space_ids[0] !== space))
+        )
+          break;
+        if (current?.layer === 0 && current.space_ids?.length === 1) {
+          if (
+            current.is_on_screen === true &&
+            current.on_current_space === true &&
+            current.current_space_id === space
+          )
+            return false;
+          if (
+            current.is_on_screen === false &&
+            current.on_current_space === false &&
+            Number.isSafeInteger(current.current_space_id) &&
+            current.current_space_id > 0 &&
+            current.current_space_id !== space
+          )
+            return true;
+        }
+      }
+      throw Error(
+        "Не удалось подтвердить исходное окно Phi и его рабочий стол.",
+      );
+    },
+    accepts({ tool, arguments: args = {} }) {
+      if (tool === "bring_to_front")
+        return (
+          args.pid === pid &&
+          args.window_id === window_id &&
+          Object.keys(args).length === 2
+        );
+      return (
+        backgroundTools.includes(tool) &&
+        tool !== "phi_scan" &&
+        !("pid" in args || "window_id" in args) &&
+        [args.target_id, args.tab_id].every(
+          (id) => typeof id === "string" && id.trim(),
+        )
+      );
+    },
+  };
+}
+
+async function bind(
+  desktop,
+  win,
+  signal,
+  invoke = run,
+  query = "",
+  follow = false,
+) {
   const { pid, window_id } = win;
   const target_id = "phi-" + randomUUID();
+  const pin = follow && spacePin(desktop, win, signal);
   let tab, page, stalled;
   async function execute(request, sig) {
     // A transient pop-out can briefly appear as a second native Phi window.
     // Retry only window enumeration, never the action or a permission refusal.
+    const background = tab && pin && sig === signal && (await pin.away(sig));
     const waits = [100, 250, 500, 800];
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; !background; attempt++) {
       sig.throwIfAborted();
       if (attempt) await delay(waits[attempt - 1], undefined, { signal: sig });
       const { windows } = await desktop.call(
@@ -481,6 +605,10 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
       tabs: [{ tab_id: tab.id, active: true, title: tab.title, url: tab.url }],
     },
     pid,
+    pin,
+    get scope() {
+      return { target_id, tab_id: tab.id };
+    },
     // Send each gesture through the usual input checks, approval and journal.
     // Only the adapter's own readback can supply the next anchor.
     async scan(args, sig, send) {
@@ -662,6 +790,10 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
   };
 }
 module.exports = {
+  backgroundHint,
+  backgroundTools,
+  showRequest,
+  spacePin,
   cli,
   enabled: !!cli && !!override,
   hint,

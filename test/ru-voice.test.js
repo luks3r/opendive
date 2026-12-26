@@ -380,3 +380,33 @@ test("new speech cancels the command waiting for the original Space", async (t) 
   assert.deepEqual(turns, ["другая задача"]);
   assert.deepEqual(errors, []);
 });
+
+test("show Phi locally, then use a fresh frame and prior goal only for an explicit tour", async (t) => {
+  const { client, errors } = fixture(t);
+  client.workflow = undefined;
+  let calls = 0;
+  client.presentPhi = async (text) => ({
+    tour: text.includes("экскурсию"),
+    message: "Окно Phi на экране.",
+    previousGoal: "Сравни ролики",
+  });
+  client.frame = async (_, preview) => {
+    assert.equal(preview, undefined);
+    return "fresh Phi";
+  };
+  client.request = async (_, options) => {
+    calls++;
+    const content = JSON.parse(options.body).messages.at(-1).content;
+    assert.match(content[1].text, /Сравни ролики/);
+    assert.equal(content.at(-1).image_url.url, "fresh Phi");
+    return Response.json({ choices: [{ message: { content: "Результаты" } }] });
+  };
+  await client.runTurn("Покажи, где ты работаешь", { spoken: true });
+  assert.equal(calls, 0);
+  await client.runTurn("Устрой мне экскурсию по результатам", {
+    spoken: true,
+    speechFrame: { check: () => true, read: assert.fail },
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(errors, []);
+});

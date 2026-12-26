@@ -9,7 +9,7 @@ const origin = "https://example.org/";
 
 // Exercise the exact script sent to Phi, including the page probe and
 // selection checks. Provide a scrollable panel over a scrollable document.
-async function fixture() {
+async function fixture(initial = win) {
   const root = {
     scrollHeight: 1800,
     clientHeight: 800,
@@ -25,7 +25,7 @@ async function fixture() {
     innerText: "Alpha",
   };
   const f = {
-    windows: [win],
+    windows: [initial],
     ids: [42],
     sent: [],
     tab: { targetId: "a", url: origin },
@@ -112,7 +112,14 @@ async function fixture() {
     return result;
   };
   const signal = f.controller.signal;
-  const session = await phi.bind(desktop, win, signal, invoke);
+  const session = await phi.bind(
+    desktop,
+    initial,
+    signal,
+    invoke,
+    "",
+    initial !== win,
+  );
   f.idsForTab = { target_id: session.result.target_id, tab_id: "a" };
   f.call = (name, args = {}) =>
     session.call(name, { ...f.idsForTab, ...args }, signal);
@@ -582,4 +589,147 @@ test("interruption during a Phi pop-out cancels discovery without input", async 
   f.controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
   assert.deepEqual(f.sent, []);
+});
+
+const here = {
+  ...win,
+  layer: 0,
+  space_ids: [4],
+  current_space_id: 4,
+  on_current_space: true,
+  is_on_screen: true,
+};
+const away = {
+  ...here,
+  current_space_id: 9,
+  on_current_space: false,
+  is_on_screen: false,
+};
+test("an existing Phi scan continues in its original Space with no desktop actions", async () => {
+  const f = await fixture(here);
+  const args = await feed(f);
+  const { pin } = f.session;
+  const signal = f.controller.signal;
+  assert.equal(await pin.away(signal), false);
+  const evidence = await f.session.scan(args, signal, async (p) => {
+    if (f.sent.length === 1)
+      f.windows = [
+        away,
+        { ...here, window_id: 91, space_ids: [9], current_space_id: 9 },
+      ];
+    return f.call("browser_pointer", p);
+  });
+  assert.equal(evidence.samples.length, 3);
+  assert.equal(await pin.away(signal), true);
+  assert.equal(f.sent.length, 3);
+  assert.ok(phi.backgroundHint(f.session).includes(f.idsForTab.target_id));
+  assert.equal(
+    pin.accepts({
+      tool: "bring_to_front",
+      arguments: { pid: 7, window_id: 33 },
+    }),
+    true,
+  );
+  assert.equal(
+    pin.accepts({
+      tool: "bring_to_front",
+      arguments: { pid: 7, window_id: 91 },
+    }),
+    false,
+  );
+  assert.equal(
+    pin.accepts({
+      tool: "get_browser_state",
+      arguments: { pid: 7, window_id: 91 },
+    }),
+    false,
+  );
+  assert.equal(pin.accepts({ tool: "browser_pointer", arguments: args }), true);
+  assert.equal(pin.accepts({ tool: "type_text", arguments: args }), false);
+  f.windows = [here];
+  assert.equal(await pin.away(signal), false);
+});
+test("no offscreen attachment or transfer to a moved, hidden, replaced or unrelated window", async () => {
+  assert.equal(phi.spacePin({}, away), undefined);
+  assert.equal(phi.spacePin({}, win), undefined);
+  for (const change of [
+    { minimized: true },
+    { window_id: 10 },
+    { pid: 90 },
+    { app_name: "Notes" },
+    { space_ids: [22] },
+    { space_ids: [4, 9] },
+    { space_ids: null },
+  ]) {
+    const f = await fixture(here);
+    f.windows = [{ ...away, ...change }];
+    await assert.rejects(f.scroll(f.session.result), /подтвердить/);
+    assert.deepEqual(f.sent, []);
+  }
+  const f = await fixture(here);
+  f.windows = [away];
+  f.tab.targetId = "other";
+  await assert.rejects(f.scroll(f.session.result), /target changed/);
+  assert.deepEqual(f.sent, []);
+});
+test("a background binding is limited to the same interruptible task", async () => {
+  const f = await fixture(here);
+  f.windows = [away];
+  await assert.rejects(
+    f.session.call(
+      "get_browser_state",
+      f.idsForTab,
+      new AbortController().signal,
+    ),
+    { code: "MCP_NO_INPUT" },
+  );
+  f.controller.abort();
+  await assert.rejects(f.read(), { name: "AbortError" });
+  assert.deepEqual(f.sent, []);
+});
+test("explicit Russian requests can show the pinned result", () => {
+  for (const phrase of [
+    "Покажи, где ты работаешь",
+    "Переключи меня на тот спейс, где ты это всё делаешь.",
+    "Устрой мне экскурсию по своим изменениям",
+  ])
+    assert.ok(phi.showRequest(phrase));
+  for (const phrase of [
+    "покажи календарь",
+    "не переключи меня в Phi",
+    "где ты работаешь?",
+  ])
+    assert.equal(phi.showRequest(phrase), false);
+});
+
+test("no pixels from a different Space, even when switching mid-capture", async () => {
+  const f = await fixture(here);
+  const { pin } = f.session;
+  const placeholder = () => "placeholder";
+  assert.equal(
+    await pin.frame(async () => {
+      f.windows = [away];
+      return "other desktop";
+    }, placeholder),
+    "placeholder",
+  );
+  assert.equal(pin.scoped, true);
+  assert.equal(await pin.frame(assert.fail, placeholder), "placeholder");
+  f.windows = [here];
+  assert.equal(await pin.frame(async () => "browser", placeholder), "browser");
+  assert.equal(pin.scoped, false);
+});
+test("transient Space metadata can settle without rebinding", async () => {
+  let polls = 0;
+  const pin = phi.spacePin(
+    {
+      call: async () => ({
+        windows: [++polls === 1 ? { ...away, current_space_id: null } : away],
+      }),
+    },
+    here,
+    new AbortController().signal,
+  );
+  assert.equal(await pin.away(pin.signal), true);
+  assert.equal(polls, 2);
 });

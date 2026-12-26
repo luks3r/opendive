@@ -277,6 +277,13 @@ class Guard {
       ? cached.frame
       : null;
   }
+  // A scoped browser round has no desktop pixels or accessibility tree.
+  // Never reuse desktop coordinates after returning from another Space.
+  observePinned() {
+    this.requireObservation();
+    this.awaitingScreen = this.newPlan = false;
+    this.observedFocus = null;
+  }
   requireObservation() {
     this.observation = this.cached = this.preparing = this.preview = null;
     this.observedWindow = null;

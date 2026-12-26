@@ -156,6 +156,18 @@ class ChatCompletions {
         if (turn.signal.aborted) return;
         audio = null;
       }
+      let tour;
+      const presentation = !audio && this.presentPhi?.(text);
+      if (presentation) {
+        const result = await presentation;
+        if (turn.signal.aborted) return;
+        if (!result.tour) return this.done(result.message);
+        tour =
+          "Show the user the current results in Phi. Explain only verified changes. Do not execute the previous request again. Previous goal for context only: " +
+          JSON.stringify(result.previousGoal || "");
+        // The user explicitly requested a tour; retire the pre-switch image.
+        speechFrame = undefined;
+      }
       const history = scopedHistory(this);
       const dialogue = !audio && conversation(text, history, this.preferences);
       const messages = dialogue || [
@@ -192,6 +204,7 @@ class ChatCompletions {
                   text: review || "Updated screen after your actions.",
                 }
               : prompt,
+            ...(tour && !i ? [{ type: "text", text: tour }] : []),
             ...(hint ? [{ type: "text", text: hint }] : []),
             { type: "image_url", image_url: { url } },
           ];
@@ -211,6 +224,7 @@ class ChatCompletions {
           tools.some((t) => t.name === "browser_pointer")
         )
           tools = [...tools, require("./phi").scanTool];
+        if (!dialogue && this.scopedTools) tools = this.scopedTools(tools);
         if (!dialogue && speechFrame && !speechFrame.check()) {
           // A Space transition during capture invalidates both image and AX hints.
           // Rebuild only this observation, without replaying shortcuts or input.

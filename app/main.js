@@ -247,6 +247,7 @@ const browserAccess = new web.Access(
     ),
   tr,
   allowPhi,
+  () => dialogBuild && ["custom", "nanogpt"].includes(provider()),
 );
 let temporaryBrowser, preparingBrowser;
 const studio = require("./studio-main")(
@@ -353,6 +354,10 @@ async function chooseBrowserFiles(name, signal) {
   return upload
     ? { files: result.filePaths }
     : { destination_root: fs.realpathSync(result.filePaths[0]) };
+}
+function taskPhi() {
+  const binding = browserAccess.phi;
+  return allowPhi() && binding?.pin?.signal === guard.signal ? binding : null;
 }
 function browserStep(step) {
   if (step?.action !== "cua") return false;
@@ -1924,6 +1929,18 @@ async function dispatchBatch(steps, localOnly, resolveStep) {
   try {
     if (targetWindow && steps.length !== 1)
       throw Error("Background window · Use one call at a time.");
+    const pinned = taskPhi();
+    batch.away = pinned && (await pinned.pin.away(signal));
+    if (pinned && (pinned.pin.scoped || batch.away)) {
+      const request =
+        steps.length === 1 &&
+        steps[0].action === "cua" &&
+        parseTool(steps[0].text);
+      if (!request || !pinned.pin.accepts(request)) {
+        journal.defer(steps);
+        return "Nothing sent. Phi is on another Space. Continue only on the pinned tab, or bring its exact window forward for visual work.";
+      }
+    }
     const directNative =
       !localOnly &&
       !resolveStep &&
@@ -2110,7 +2127,8 @@ async function executeNative(step, batch, signal, target, desktopReview) {
       : undefined;
   const directInput =
     !browser && !target && !desktopReview && !readOnlyTool(step);
-  const visiblePhi = !!browser?.access?.phi && !readOnlyTool(step);
+  const phiInput = !!browser?.access?.phi && !readOnlyTool(step);
+  const visiblePhi = phiInput && !batch.away;
   if (directInput && guard.awaitingScreen)
     return "Skipped. Inspect the next screen before continuing.";
   if (!desktopReview) {
@@ -2144,7 +2162,11 @@ async function executeNative(step, batch, signal, target, desktopReview) {
         await workspace.confirmTarget(cua, target, signal);
       // An identified Cua target needs no desktop cursor or focus handoff.
       // Foreground input must still yield to physical keys and drags.
-      if (directInput || visiblePhi) {
+      if (
+        directInput ||
+        visiblePhi ||
+        (phiInput && batch.away && !(await taskPhi()?.pin.away(signal)))
+      ) {
         if (driver.mouseDown?.()) throw new InputPause(mouseHeld);
         if (driver.typing?.()) throw new InputPause(keyboardBusy);
       }
@@ -2170,7 +2192,7 @@ async function executeNative(step, batch, signal, target, desktopReview) {
   );
   signal.throwIfAborted();
   if (entry.state === "Dispatching") entry.state = "Sent";
-  if ((entry.sequence || directInput || visiblePhi) && !target) {
+  if ((entry.sequence || directInput || phiInput) && !target) {
     guard.invalidate();
     guard.unverified = entry.state === "Unconfirmed";
   }
@@ -2714,14 +2736,47 @@ function connect() {
       );
     if (win) return [epoch, reviewCount(), display, pid, win].join("/");
   }
+  let lastPin, lastPhiGoal;
+  async function showPinned(pin, text) {
+    const signal = guard.signal;
+    const front = async () =>
+      !(await pin.away(signal)) &&
+      driver.active() === pin.pid &&
+      driver.previewWindow?.(primary().id, pin.pid) === pin.window_id;
+    let shown = await front();
+    if (!shown) {
+      await act([
+        {
+          action: "cua",
+          text: JSON.stringify({
+            tool: "bring_to_front",
+            arguments: { pid: pin.pid, window_id: pin.window_id },
+          }),
+        },
+      ]);
+      for (const ms of [0, 150, 300, 500]) {
+        if (ms) await delay(ms, undefined, { signal });
+        shown = await front();
+        if (shown) break;
+      }
+    }
+    return {
+      tour: shown && /экскурси/iu.test(text),
+      previousGoal: lastPhiGoal,
+      message: shown
+        ? "Окно Phi на экране."
+        : "Не удалось подтвердить переключение в Phi.",
+    };
+  }
   function scanFeed(args) {
     const binding = browserAccess.phi;
     if (!binding || !allowPhi() || !autoBrowser)
       return "Bind a visible Phi tab first.";
-    return scanPhi(binding, args, guard.signal, (steps) => {
+    return scanPhi(binding, args, guard.signal, async (steps) => {
       if (
         live !== session ||
-        driver.active() !== binding.pid ||
+        (driver.active() !== binding.pid &&
+          !(taskPhi() === binding && (await binding.pin.away(guard.signal)))) ||
         browserAccess.phi !== binding ||
         !allowPhi() ||
         targetWindow ||
@@ -2775,6 +2830,10 @@ function connect() {
           baseUrl: config.customBaseUrl,
           streamReplies: dialogBuild,
           scanPhi: autoBrowser && allowPhi() ? scanFeed : undefined,
+          scopedTools: (tools) =>
+            taskPhi()?.pin.scoped
+              ? tools.filter((t) => phi.backgroundTools.includes(t.name))
+              : tools,
           speechFrames:
             dialogBuild &&
             driver.previewWindow &&
@@ -2839,11 +2898,26 @@ function connect() {
       cancel();
     },
     shortcuts: bound ? { match: () => undefined, reset: () => {} } : shortcuts,
+    presentPhi: (text) => {
+      if (
+        autoBrowser &&
+        allowPhi() &&
+        lastPin &&
+        lastPin === browserAccess.phi?.pin &&
+        phi.showRequest(text)
+      )
+        return showPinned(lastPin, text);
+    },
     workflow: (text) =>
       !bound && isWorkflow(text) ? runWorkflow(text, true) : undefined,
     observe: async (frame, share = true) => {
       if (live !== session) return "";
       const token = epoch;
+      const pinned = taskPhi();
+      if (pinned?.pin.scoped) {
+        guard.observePinned();
+        return phi.backgroundHint(pinned);
+      }
       const hint = bound
         ? workspace.instructions(bound, config.reviewMode)
         : await guard.observe(frame, share && config.shareControls === true);
@@ -2924,23 +2998,34 @@ function connect() {
       }
       if (token !== epoch || reviewing()) return "";
       if (bound) return scopedImage();
+      const pinned = taskPhi();
+      if (pinned) {
+        lastPin = pinned.pin;
+        lastPhiGoal = goal?.slice(0, 800);
+      }
       const count = reviewCount();
-      const frame = guide
-        ? await media("frame")
-        : background === true
-          ? mode === "minicpm"
-            ? await media("frame")
-            : await guard.capturePreview(() => media("frame"))
-          : await guard.capture(
-              () =>
-                guard.unverified
-                  ? media("frame", "next")
-                  : guard.takeFrame() || speechFrame?.read() || media("frame"),
-              pointerMode(config.pointerMode) === "adaptive"
-                ? waitForUser
-                : undefined,
-              journal.observation(),
-            );
+      const capture = () =>
+        guide
+          ? media("frame")
+          : background === true
+            ? mode === "minicpm"
+              ? media("frame")
+              : guard.capturePreview(() => media("frame"))
+            : guard.capture(
+                () =>
+                  guard.unverified
+                    ? media("frame", "next")
+                    : guard.takeFrame() ||
+                      speechFrame?.read() ||
+                      media("frame"),
+                pointerMode(config.pointerMode) === "adaptive"
+                  ? waitForUser
+                  : undefined,
+                journal.observation(),
+              );
+      const frame = pinned
+        ? await pinned.pin.frame(capture, scopedImage)
+        : await capture();
       return token === epoch && count === reviewCount() && !reviewing()
         ? frame
         : "";

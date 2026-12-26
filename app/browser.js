@@ -343,7 +343,14 @@ function needsBinding() {
   );
 }
 class Access {
-  constructor(desktop, waiting, tr = english, allowPhi = () => false) {
+  constructor(
+    desktop,
+    waiting,
+    tr = english,
+    allowPhi = () => false,
+    followPhi = () => false,
+  ) {
+    this.followPhi = followPhi;
     this.allowPhi = allowPhi;
     this.tr = tr;
     this.desktop = desktop;
@@ -429,6 +436,7 @@ class Access {
             signal,
             undefined,
             args.query,
+            this.followPhi(),
           );
           signal.throwIfAborted();
           this.phi = session;
