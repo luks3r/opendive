@@ -233,6 +233,7 @@ const cua = new Cua(
 );
 const web = require("./browser");
 const phi = require("./phi");
+const shorts = require("./phi-shorts");
 const allowPhi = () =>
   config.autoBrowser === true &&
   !!phi.cli &&
@@ -2736,6 +2737,58 @@ function connect() {
       );
     if (win) return [epoch, reviewCount(), display, pid, win].join("/");
   }
+  async function mediaBatch(action, recent, turn) {
+    const signal = AbortSignal.any([guard.signal, turn]);
+    if (pendingDispatch) await pendingDispatch.catch(() => {});
+    signal.throwIfAborted();
+    if (
+      live !== session ||
+      !allowPhi() ||
+      targetWindow ||
+      reviewing() ||
+      guide ||
+      simulation ||
+      browserAccess.refused === guard.signal
+    )
+      throw Error("Нет доступа к вкладкам Phi.");
+    const label =
+      action === "frames"
+        ? "Прочитать кадры до трёх открытых Shorts и передать модели"
+        : action === "recent"
+          ? "Поставить на паузу Shorts, открытые агентом"
+          : "Поставить на паузу все открытые Shorts в окне Phi";
+    ensureTask();
+    const entry = journal.step({
+      action: "cua",
+      text: JSON.stringify({
+        tool: action === "frames" ? "phi_short_frames" : "phi_pause_shorts",
+      }),
+    });
+    showStep(entry);
+    try {
+      if (
+        !(await guard.approve({ step: { action: "cua", text: label }, signal }))
+      )
+        throw Error("Action cancelled");
+      signal.throwIfAborted();
+      if (!allowPhi() || live !== session) throw Error("Phi отключён.");
+      journal.dispatch(entry);
+      const work = shorts.batch(action, recent, signal);
+      pendingDispatch = work;
+      try {
+        const result = await work;
+        signal.throwIfAborted();
+        entry.state = result.partial ? "Unconfirmed" : "Verified";
+        return result;
+      } finally {
+        if (pendingDispatch === work) pendingDispatch = undefined;
+      }
+    } finally {
+      if (entry.state === "Checking") entry.state = "Skipped";
+      if (entry.state === "Dispatching") entry.state = "Unconfirmed";
+      journal.finishStep(entry);
+    }
+  }
   let lastPin, lastPhiGoal;
   async function showPinned(pin, text) {
     const signal = guard.signal;
@@ -2830,6 +2883,25 @@ function connect() {
           baseUrl: config.customBaseUrl,
           streamReplies: dialogBuild,
           scanPhi: autoBrowser && allowPhi() ? scanFeed : undefined,
+          shorts:
+            dialogBuild && autoBrowser && allowPhi()
+              ? (text, turn) => {
+                  const action = shorts.intent(text);
+                  if (!action) return;
+                  const recent = browserAccess.openedShorts;
+                  if (
+                    action === "recent" &&
+                    (!recent || Date.now() - recent.at > 300000)
+                  )
+                    return;
+                  status(
+                    action === "frames"
+                      ? "Смотрю кадры Shorts…"
+                      : "Ставлю Shorts на паузу…",
+                  );
+                  return mediaBatch(action, recent?.ids, turn);
+                }
+              : undefined,
           scopedTools: (tools) =>
             taskPhi()?.pin.scoped
               ? tools.filter((t) => phi.backgroundTools.includes(t.name))

@@ -555,7 +555,7 @@ test("visible YouTube titles survive recycling, filter overlays and stop on repe
   );
   assert.deepEqual(result.videos, [
     { title: "Космос", url: first },
-    { title: "Марс", url: yt + "/watch?v=abcdefghijk" },
+    { title: "Марс", url: yt + "/shorts/abcdefghijk" },
   ]);
   assert.equal(f.sent.length, 2);
   assert.doesNotMatch(JSON.stringify(result), /private/);

@@ -147,7 +147,10 @@ function viewport() {
       const region = regions.get(parent);
       (region.videos ||= []).push({
         title,
-        url: "https://www.youtube.com/watch?v=" + id,
+        url:
+          "https://www.youtube.com/" +
+          (u.pathname === "/watch" ? "watch?v=" : "shorts/") +
+          id,
       });
     }
   }
@@ -347,6 +350,9 @@ function script(request) {
 }
 
 function run(request, signal) {
+  return runScript(script(request), signal);
+}
+function runScript(source, signal, limit = 100000) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     // phi script spawns its own Node runner. Interrupt the entire process group.
@@ -370,7 +376,7 @@ function run(request, signal) {
     signal.addEventListener("abort", stop, { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
       output += chunk;
-      if (output.length > 100000) stop();
+      if (output.length > limit) stop();
     });
     child.stderr.setEncoding("utf8").on("data", (chunk) => {
       error = (error + chunk).slice(-4096);
@@ -393,7 +399,7 @@ function run(request, signal) {
         ),
       );
     });
-    child.stdin.end(script(request));
+    child.stdin.end(source);
   });
 }
 
@@ -631,7 +637,8 @@ async function bind(
       function collect(region) {
         const previous = videos.size;
         for (const video of region?.videos || []) {
-          if (!videos.has(video.url)) videos.set(video.url, video);
+          if (!videos.has(video.url.slice(-11)))
+            videos.set(video.url.slice(-11), video);
         }
         return videos.size > previous;
       }
@@ -790,6 +797,7 @@ async function bind(
   };
 }
 module.exports = {
+  runScript,
   backgroundHint,
   backgroundTools,
   showRequest,

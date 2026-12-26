@@ -476,6 +476,20 @@ class Access {
           throw Object.assign(Error(value.instruction), {
             code: "MCP_NO_INPUT",
           });
+        if (
+          tool === "phi_tab" &&
+          args.action === "open" &&
+          value.dispatched &&
+          value.tab_id !== args.tab_id
+        ) {
+          const video = require("./phi-shorts").shortId(value.url);
+          if (video) {
+            if (this.openedShorts?.task !== signal)
+              this.openedShorts = { task: signal, ids: new Map() };
+            this.openedShorts.ids.set(value.tab_id, video);
+            this.openedShorts.at = Date.now();
+          }
+        }
         return value;
       } catch (error) {
         if (error.code === "MCP_NO_INPUT") throw error;
