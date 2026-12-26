@@ -416,7 +416,12 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
       sig.throwIfAborted();
       const visible = windows.filter((w) => w.pid === pid && visibleWindow(w));
       if (!visible.some((w) => w.window_id === window_id))
-        throw Error("Исходное окно Phi больше не видно.");
+        throw Object.assign(
+          Error(
+            "No input sent. Phi window no longer visible. Inspect list_windows and bring the intended window to front before rebinding.",
+          ),
+          { code: "MCP_NO_INPUT" },
+        );
       if (visible.length === 1) {
         if (attempt && request.action !== "read")
           throw Object.assign(
@@ -428,7 +433,12 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
         break;
       }
       if (attempt === waits.length)
-        throw Error("Оставьте одно видимое окно Phi.");
+        throw Object.assign(
+          Error(
+            "No input sent. Multiple visible Phi windows. Use list_windows and bring_to_front for the intended pid and window_id. Inspect that window with get_window_state and continue via its controls. Do not retry the same binding.",
+          ),
+          { code: "MCP_NO_INPUT" },
+        );
     }
     const result = await invoke({ ...request, expected: tab }, sig);
     sig.throwIfAborted();
@@ -559,7 +569,12 @@ async function bind(desktop, win, signal, invoke = run, query = "") {
     async call(tool, args, sig) {
       sig.throwIfAborted();
       if (args.target_id !== target_id || args.tab_id !== tab.id)
-        throw Error("Вкладка Phi изменилась.");
+        throw Object.assign(
+          Error(
+            "No input sent. The supplied IDs do not match the Phi binding. List browser windows and bind the intended window again.",
+          ),
+          { code: "MCP_NO_INPUT" },
+        );
       const prior = page;
       page = undefined;
       const retry = (instruction) => ({ dispatched: false, instruction });

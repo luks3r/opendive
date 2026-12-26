@@ -24,6 +24,8 @@ Page controls, prose (including offscreen content) and sampled text go to your s
 
 ## Operation
 
+In desktop Drive with automatic browser access, `get_browser_state({})` lists up to 30 browser window candidates. A partial or mixed ID pair also returns candidates, without opening a page. On macOS these may include titled windows on other Spaces. The selected provider can receive app names, window titles (up to 120 characters), visibility, PIDs and window IDs. The agent can use `bring_to_front` with the intended PID and window ID, check the fresh screen, then bind the visible window. The selected-tab mode stays restricted to the chosen tab. A connection refusal still ends the attempt.
+
 OpenDive binds the native PID and window number separately from Phi’s Space and window IDs. It checks the selected tab with `userFocus()` and requires both active and attached flags before acting. A mismatch or permission failure stops the binding. Checks and input are separate browser calls, so avoid switching tabs mid-action. Stopping cannot undo input already sent.
 
 Each step runs one fixed `phi script` on stdin. The CLI loads the helpers shipped with the browser. The script uses `enterContext({kind:"user", space, window, create:false})` for the pinned window. This combines checks, input and readback on one connection without keeping a privileged worker alive between requests. A persistent connection could reduce startup time, but would need separate lifecycle, revocation and cancellation handling. The live check reports milliseconds for the initial page and for a wheel gesture including readback. It excludes inference.

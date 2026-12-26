@@ -623,6 +623,11 @@ function batchOptions(args, tools, foreground) {
   args.delivery_mode = foreground ? "foreground" : "background";
   args.observe = { include_screenshot: false, max_elements: 80, since: null };
 }
+function browserPlanError(message) {
+  return Object.assign(Error("Nothing sent. " + message), {
+    code: "INVALID_BATCH_TARGET",
+  });
+}
 function browserOptions(name, args, browser) {
   if (name === "phi_tab") {
     if (
@@ -633,7 +638,9 @@ function browserOptions(name, args, browser) {
       !args.target_id ||
       !args.tab_id
     )
-      throw Error("Use a bound Phi tab.");
+      throw browserPlanError(
+        "Bind the intended Phi window with get_browser_state first. Use only its returned target_id and tab_id with phi_tab.",
+      );
     if (args.action === "back" && args.url === undefined) return;
     if (args.action !== "open") throw Error("Use open or back.");
     if (!require("./websites").publicPage(args.url))
@@ -648,22 +655,18 @@ function browserOptions(name, args, browser) {
       ...(name === "get_browser_state" ? ["pid", "window_id"] : []),
     ];
     if (Object.keys(args).some((k) => !allowed.includes(k)))
-      throw Error("Use only the declared browser arguments.");
+      throw browserPlanError(
+        "Use only the declared browser arguments. For visible windows call get_browser_state with {}.",
+      );
   }
   const hasId = (k) => typeof args[k] === "string" && !!args[k].trim();
   const tab = hasId("target_id") && hasId("tab_id");
-  const bound = [args.pid, args.window_id].every(
-    (n) => Number.isSafeInteger(n) && n > 0,
-  );
   if (name === "get_browser_state") {
-    if (
-      (!tab && !bound) ||
-      (tab && ("pid" in args || "window_id" in args)) ||
-      (bound && ("target_id" in args || "tab_id" in args))
-    )
-      throw Error("Bind one browser window or read one exact tab.");
+    const mode = web.readTarget(args);
+    if (mode === "discover" && !browser?.access?.discover)
+      throw browserPlanError("Use an exact browser window or bound tab.");
     args.include_screenshot = false;
-    if (tab) args.snapshot_format = "semantic_v2";
+    if (mode === "tab") args.snapshot_format = "semantic_v2";
     return;
   }
   if (web.files(name) || name === "browser_motion_policy") {
@@ -682,7 +685,10 @@ function browserOptions(name, args, browser) {
     ].includes(name)
   )
     return;
-  if (!tab) throw Error("Read the bound tab first.");
+  if (!tab)
+    throw browserPlanError(
+      "Bind the intended browser with get_browser_state using pid and window_id, then supply both returned target_id and tab_id.",
+    );
   if (name === "browser_dialog") {
     if (!browser) throw Error("Select a browser tab first.");
     if (args.action !== "inspect" && !hasId("dialog_id"))
@@ -702,7 +708,7 @@ function browserOptions(name, args, browser) {
     return;
   }
   if (!hasId("ref") || "x" in args || "y" in args)
-    throw Error("Read a fresh browser element ref first.");
+    throw browserPlanError("Read a fresh browser element ref first.");
   if (name === "browser_click" || name === "browser_pointer") {
     if (args.action === "drag" && !hasId("destination_ref"))
       throw Error("Use a fresh destination_ref.");
@@ -773,6 +779,10 @@ async function modelTool(
       q.tool === "get_accessibility_tree"
         ? "Use get_window_state with include_accessibility_tree and an exact window."
         : "This Cua tool has been retired.",
+    );
+  if (q.tool === "phi_tab" && browser?.access && !browser.access.phi)
+    throw browserPlanError(
+      "Call get_browser_state with the intended Phi pid and window_id before phi_tab.",
     );
   if (!available(q.tool)) throw Error("Use Apps & tools for this tool.");
   const args = q.arguments || {};
