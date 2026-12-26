@@ -36,4 +36,36 @@ function createShare(find) {
   };
 }
 
-module.exports = { createShare, primarySource };
+// Electron can report several metrics (or none) for a macOS Space transition.
+// Compare the actual desktop coordinate system, independent of the menu bar,
+// Dock, work area and the event's originating display.
+function primaryGeometry(display) {
+  const {
+    id,
+    scaleFactor,
+    rotation,
+    bounds: { x, y, width, height },
+  } = display;
+  if (
+    id == null ||
+    id === -1 ||
+    id === -10 ||
+    !(width > 0 && height > 0 && scaleFactor > 0)
+  )
+    return null;
+  return [id, x, y, width, height, scaleFactor, rotation].join("/");
+}
+
+function watchPrimary(primary) {
+  let previous = primaryGeometry(primary());
+  return (removedId) => {
+    const current = primary();
+    const next = primaryGeometry(current);
+    const unchanged =
+      next !== null && next === previous && removedId !== current.id;
+    previous = next;
+    return unchanged;
+  };
+}
+
+module.exports = { createShare, primarySource, watchPrimary };

@@ -534,3 +534,67 @@ test("dictated modifiers can omit plus signs without relaxing model validation",
     validate([{ action: "press", text: "control shift enter" }]),
   );
 });
+
+test("Russian literal commands stay local, relative media requests require context", () => {
+  const { feedNavigation } = require("../app/shortcuts");
+  assert.deepEqual(local("Нажми стрелку вниз!", "ru"), {
+    action: "press",
+    text: "down",
+  });
+  assert.deepEqual(local("Прокрути вверх", "ru"), {
+    action: "scroll",
+    dy: -600,
+  });
+  assert.deepEqual(local("Следующая вкладка", "ru"), {
+    action: "press",
+    text: "ctrl+tab",
+  });
+  assert.equal(local("Включи следующий шортс", "ru"), undefined);
+  assert.deepEqual(feedNavigation("Включи следующий шортс."), {
+    key: "down",
+    kind: "short",
+  });
+  assert.deepEqual(feedNavigation("Предыдущий ролик"), {
+    key: "up",
+    kind: "video",
+  });
+  for (const input of [
+    "не включай следующий шортс",
+    "включи следующий шортс и опиши его",
+    "следующая вкладка",
+    "следующий шортс в другой вкладке",
+    "open next video in new tab",
+    "прокрути вверх до заголовка",
+  ])
+    assert.equal(feedNavigation(input), undefined);
+});
+
+test("relative navigation handles spoken particles and the local wake prefix", () => {
+  const { feedNavigation } = require("../app/shortcuts");
+  for (const t of [
+    "включи ка следующий шортс",
+    "Мими, включи-ка следующий шортс",
+    "ключи следующий шорст",
+    "можешь включить следующий шортс",
+  ])
+    assert.deepEqual(feedNavigation(t), { key: "down", kind: "short" });
+  for (const t of [
+    "не включи ка следующий шортс",
+    "включи ка следующий шортс и открой комментарии",
+    "Мими, следующий шортс в другой вкладке",
+  ])
+    assert.equal(feedNavigation(t), undefined);
+});
+test("an adjacent Short allows one wheel notch or the matching arrow", () => {
+  const { feedStep } = require("../app/shortcuts");
+  const feed = { kind: "short", key: "down" };
+  const scroll = { action: "scroll", x: 556, y: 412, dy: 3000 };
+  assert.deepEqual(feedStep(scroll, feed), { ...scroll, dy: 120 });
+  for (const step of [
+    { ...scroll, dy: -200 },
+    { action: "press", text: "up" },
+    { action: "click", x: 960, y: 571 },
+    undefined,
+  ])
+    assert.equal(feedStep(step, feed), undefined);
+});

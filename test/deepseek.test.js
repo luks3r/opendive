@@ -212,3 +212,37 @@ test("a DeepSeek key is detected last, after the existing services", () => {
     "vercel",
   );
 });
+
+test("Dialog DeepSeek receives untrusted interim cues without desktop tools or audio", async (t) => {
+  const { supportsRussianSpeech } = require("../app/model-mode");
+  assert.equal(supportsRussianSpeech("deepseek", true), true);
+  assert.equal(supportsRussianSpeech("deepseek", false), false);
+  let request;
+  const c = client(
+    async (_, params) => {
+      request = JSON.parse(params.body);
+      return reply({ content: JSON.stringify({ comment: "А четыре?" }) });
+    },
+    { chat: { history: () => [] } },
+  );
+  t.after(() => c.close());
+  const result = await c.comment(
+    {
+      content: [],
+      partial: "один два",
+      notes: "слышен смех",
+      micPeakDbFS: -12,
+    },
+    false,
+    new AbortController().signal,
+  );
+  assert.equal(result, "А четыре?");
+  assert.equal(request.tools, undefined);
+  assert.match(request.messages[0].content, /ещё говорит/);
+  const input = request.messages.at(-1).content;
+  assert.deepEqual(
+    input.map((x) => x.type),
+    ["text"],
+  );
+  assert.match(input[0].text, /смех.*\n.*один два.*-12/);
+});

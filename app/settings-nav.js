@@ -4,6 +4,7 @@
 const settingsNav = (() => {
   const paths = {
     Connection: "M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4",
+    Mimi: "M3 9v6M7 5v14M12 2v20M17 5v14M21 9v6",
     Voice: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3",
     Options: "M4 5h16v12H4zM9 21h6m-3-4v4",
     Cursor: "M5 3l15 10-7 1-3 7Z",
@@ -15,6 +16,7 @@ const settingsNav = (() => {
   };
   const names = {
     Connection: "Connection",
+    Mimi: "Mimi",
     Voice: "Voice & language",
     Options: "Workspace",
     Cursor: "Cursor",
@@ -29,14 +31,16 @@ const settingsNav = (() => {
     if (panes.size) return;
     const nav = $("settingsTabs");
     for (const [name, d] of Object.entries(paths)) {
+      if (name === "Mimi" && !prefs.dialogBuild) continue;
       const page =
-        name === "Connection"
+        $("pane" + name) ||
+        (name === "Connection"
           ? $("connectionPage")
           : name === "Permissions"
             ? $("permissionPage")
             : name === "Options"
               ? $("optionsPage")
-              : document.createElement("section");
+              : document.createElement("section"));
       if (!page.id) {
         page.id = "pane" + name;
         page.hidden = true;
@@ -101,6 +105,7 @@ const settingsNav = (() => {
     move(
       "Cursor",
       row("showCursor"),
+      $("independentOptions"),
       $("cursorOptions"),
       row("pointerMode"),
       $("pointerHint"),

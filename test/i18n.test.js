@@ -274,7 +274,7 @@ test("translateDocument supports live switching between languages and ignores ru
 });
 
 test("all locale catalogs share identical keys and preserve interpolation placeholders", () => {
-  const locales = ["zh-Hans", "zh-Hant", "ko", "fr"];
+  const locales = ["zh-Hans", "zh-Hant", "ko", "fr", "ru"];
   const dicts = Object.fromEntries(
     locales.map((code) => [code, messagesFor(code)]),
   );
@@ -387,4 +387,18 @@ test("all static HTML strings and tr() literals have translations in every local
     [],
     "Missing localized strings:\n" + missing.join("\n"),
   );
+});
+
+test("Russian is an independent UI language with English source keys", () => {
+  for (const tag of ["ru", "ru-RU", "RU_kz"])
+    assert.equal(resolveLocale("auto", tag), "ru");
+  assert.equal(resolveLocale("en", "ru-RU"), "en");
+  assert.equal(resolveLocale("ru", "en-US"), "ru");
+  assert.equal(translate("ru", "Chat history"), "История чатов");
+  assert.equal(
+    translate("ru", "New chat {number}", { number: 4 }),
+    "Новый чат 4",
+  );
+  for (const key of Object.keys(messagesFor("ru")))
+    assert.doesNotMatch(key, /[а-яё]/iu);
 });

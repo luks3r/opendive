@@ -1,7 +1,16 @@
 dive.on("clear", (layer) => {
-  const caption = layer === "marks" && document.querySelector(".caption");
-  if (caption) document.body.replaceChildren(caption);
-  else document.body.replaceChildren();
+  if (layer === "pointer") {
+    document.querySelector(".mimi-pointer")?.remove();
+    return;
+  }
+  const keep =
+    layer === "marks"
+      ? [
+          document.querySelector(".caption"),
+          document.querySelector(".mimi-pointer"),
+        ].filter(Boolean)
+      : [];
+  document.body.replaceChildren(...keep);
 });
 const svgElement = (name) =>
   document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -18,7 +27,51 @@ function stroke(el, s) {
   svg.append(path);
   el.append(svg);
 }
+function drawPointer(s) {
+  let el = document.querySelector(".mimi-pointer");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "mimi-pointer";
+    const svg = svgElement("svg");
+    svg.setAttribute("viewBox", "-3 -3 32 36");
+    const arrow = svgElement("path");
+    arrow.setAttribute(
+      "d",
+      "M0 0 L23 14 Q25 15.5 22 16.3 L13 18 L8 27 Q6.5 29 6 26 Z",
+    );
+    svg.append(arrow);
+    const badge = document.createElement("b");
+
+    el.append(svg, badge);
+    document.body.append(el);
+  }
+  el.querySelector("b").textContent = s.label;
+  el.classList.toggle("cool", s.theme === "default");
+  el.classList.toggle("left", s.x > innerWidth - 88);
+  el.classList.toggle("above", s.y > innerHeight - 52);
+  el.style.transitionDuration = s.slow ? "540ms" : "120ms";
+  el.style.transform = "translate3d(" + s.x + "px," + s.y + "px,0)";
+  const icon = el.firstElementChild;
+  for (const a of icon.getAnimations()) a.cancel();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const press = s.gesture.includes("click");
+    if (press || s.gesture === "scroll")
+      icon.animate(
+        [
+          { transform: "none" },
+          { transform: press ? "scale(.74)" : "translateY(5px)" },
+          { transform: "none" },
+        ],
+        {
+          duration: 185,
+          iterations: s.gesture === "double_click" ? 2 : 1,
+          delay: s.slow ? 540 : 120,
+        },
+      );
+  }
+}
 dive.on("mark", (s) => {
+  if (s.action === "pointer") return drawPointer(s);
   if (s.action === "caption") {
     let el = document.querySelector(".caption");
     if (!s.text) {

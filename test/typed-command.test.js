@@ -748,3 +748,81 @@ test("typed continuation does not send the old goal after a foreground change", 
   await command(null, saved.goal, saved);
   assert.deepEqual(prompts, ["Read the private draft"]);
 });
+
+test(
+  "Mac feed navigation checks the same Short before dispatch and only polls after one arrow",
+  { skip: process.platform !== "darwin" },
+  async (t) => {
+    let model;
+    const sent = [],
+      reads = [];
+    class Client {
+      constructor(_, options) {
+        model = options;
+        this.interrupt = options.cancel;
+      }
+      async ask() {}
+    }
+    const command = loadCommand(
+      t,
+      Client,
+      { active: () => 42, previewWindow: () => 33, typing: () => false },
+      () => ({ x: 1, y: 2 }),
+      (stub) => {
+        const e = require("electron");
+        stub("electron", {
+          ...e,
+          systemPreferences: { isTrustedAccessibilityClient: () => true },
+        });
+        const guards = require("../app/controls/guard");
+        stub("../app/controls/guard", {
+          ...guards,
+          Guard: class extends guards.Guard {
+            automatic() {
+              return true;
+            }
+          },
+        });
+        stub("../app/controls/platform", {
+          platformAccess: () => ({
+            close() {},
+            run(method) {
+              assert.equal(method, "focusedShort");
+              const id = reads.shift();
+              return id && { owner: 42, id };
+            },
+          }),
+        });
+        stub("../app/cua", {
+          Cua: class {
+            available = true;
+            async connect() {
+              return new Map();
+            }
+            async cursor() {}
+            async call(tool, args) {
+              sent.push([tool, args.key]);
+            }
+            close() {}
+          },
+        });
+      },
+    );
+    await command(null, "Включи следующий шортс");
+    reads.push("a", "a", "b");
+    const signal = new AbortController().signal;
+    const next = (preview) =>
+      model.navigateFeed({ key: "down", kind: "video" }, signal, preview);
+    const preview = model.prepareFeed();
+    assert.equal(reads.length, 2);
+    assert.deepEqual(sent, []);
+    assert.equal((await next(preview)).verified, true);
+    assert.deepEqual(sent, [["press_key", "down"]]);
+    assert.equal(await next(), undefined);
+    // A paused task schedules a 90-second idle timer.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    reads.push("a", "b");
+    await assert.rejects(next(), /Focus or video changed\. No key was sent\./);
+    assert.equal(sent.length, 1);
+  },
+);

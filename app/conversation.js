@@ -2,6 +2,7 @@
 // Recognize only explicit conversation cues. An ambiguous follow-up, a visual
 // question or a request to act still goes through the normal desktop path.
 const followUps = [
+  /^(?:что (?:я|ты) (?:только что )?(?:спросил[аи]?|сказал[аи]?|ответил[аи]?|предложил[аи]?|рекомендовал[аи]?)|о ч[её]м мы (?:только что )?(?:говорили|договаривались)|(?:повтори|перефразируй|объясни|сократи) (?:свой |твой )?(?:последний |предыдущий )?ответ|перескажи наш разговор)[?.!]*$/u,
   /^(?:what|which (?:one|option|name)) did (?:i|you|we) (?:just |originally )?(?:say|ask|mean|mention|choose|pick|recommend|call|decide|discuss)\b/,
   /^what (?:was|were) (?:my|your|our) (?:last|previous|original|first) (?:answer|question|message|choice)\b/,
   /^(?:what were we (?:talking about|discussing)|do you remember what (?:i|we) (?:said|asked|discussed))\b/,
@@ -14,7 +15,7 @@ const visual =
 const action =
   /\b(?:click|press|select|open|close|launch|switch|scroll|type|copy|paste|move|drag|search|show|point|read|send|save|delete|run|play|do it|do that|try again|go to|bring up|navigate|take me|fill in)\b/;
 
-function conversation(text, history, preferences) {
+function conversation(text, history, preferences, profile) {
   if (typeof text !== "string" || !history.length) return;
   const question = text
     .trim()
@@ -31,8 +32,12 @@ function conversation(text, history, preferences) {
     {
       role: "system",
       content: [
-        "Answer briefly from the conversation. Use the user's latest correction to resolve references, even if it contradicts an earlier answer. If the conversation does not say, ask for clarification. No current screen or desktop actions are available for this reply.",
+        (profile
+          ? "Answer from the conversation."
+          : "Answer briefly from the conversation.") +
+          " Use the user's latest correction to resolve references, even if it contradicts an earlier answer. If the conversation does not say, ask for clarification. No current screen or desktop actions are available for this reply.",
         preferences,
+        profile,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -43,16 +48,21 @@ function conversation(text, history, preferences) {
 }
 // Position refers to the previous result. A new picture can have a different
 // order. Never carry an old element token or coordinates as the reference.
-function scopedHistory(client) {
+function scopedHistory(client, query) {
+  if (client.chat) return client.chat.history(query);
   const scope = client.contextScope?.();
   if (client.historyScope !== scope || scope === null) client.history = [];
   client.historyScope = scope;
   return client.history;
 }
-// Keep only completed text pairs in this adapter's session. Screen and
+// Keep only completed text pairs. Screen and
 // microphone payloads and tool arguments stay in the current request.
 function remember(client, text, answer, display = answer) {
   if (client.done(display, true) === false || client.closed) return;
+  if (client.chat) {
+    client.chat.append(text, answer);
+    return;
+  }
   if (
     client.historyScope !== client.contextScope?.() ||
     client.historyScope === null

@@ -40,6 +40,7 @@ const practiceDemo = (() => {
         vercel: "Vercel",
         openrouter: "OpenRouter",
         trustedrouter: "TrustedRouter",
+        nanogpt: "NanoGPT",
         deepseek: "DeepSeek",
       }[provider] || t("your server");
     return t(

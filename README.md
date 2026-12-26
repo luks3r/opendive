@@ -1,10 +1,35 @@
+# LukeDive
+
+LukeDive is a macOS fork of [OpenDive](https://github.com/elreco/opendive) for real-time voice conversations and desktop assistance. Mimi can follow your lead, join in during a pause, or take the initiative in a voice session. Each profile has its own conversation history.
+
+- **Voice** · Local Russian transcription with GigaAM on Apple Silicon. Connect a model through [NanoGPT](docs/nanogpt.md), DeepSeek or a compatible gateway.
+- **Memory** · [Session excerpts](docs/mimi-memory.md) share the history budget with recent turns. Set context to zero to keep chat history out of requests.
+- **Optional observer** · [MiniCPM over SSH](docs/mimi-duplex.md) receives the main screen, microphone and app audio when enabled. You supply a compatible server. Read the [data boundaries](SECURITY.md) before connecting.
+
+## Run Dialog
+
+The macOS app keeps the name **OpenDive Dialog** for compatibility with existing profiles. Use Apple Silicon, macOS 14+, Node.js 24, uv and an Apple Development signing identity. The setup downloads speech models and creates a local Python environment. See the [build guide](docs/ru-voice.md#opendive-dialog-для-apple-silicon) for paths and overrides.
+
+```sh
+npm ci
+npm run driver
+npm run setup:dialog
+npm run test:dialog
+npm run pack:dialog
+open "dist/mac-arm64/OpenDive Dialog.app"
+```
+
+Run `npm run check` for formatting and unit tests. The standard `npm start` launches the base desktop app. The downloads and demos below belong to the upstream project.
+
+---
+
 <p align="center">
   <a href="https://elreco.github.io/opendive/"><img src="docs/banner.png" width="600" alt="OpenDive — Your desktop, by voice or text."></a>
   <br>
   <a href="https://apps.microsoft.com/detail/9PC95D0GF9H9"><img src="docs/ms-store.svg" width="161" height="44" alt="Get OpenDive from Microsoft Store"></a>
 </p>
 
-# OpenDive · AI desktop control by voice or text
+## Upstream OpenDive · AI desktop control by voice or text
 
 OpenDive is a free, open-source desktop agent for **Windows, macOS and Linux**. Ask it to work across the apps you already use. It can read a window, click a control, move between apps and type a reply. Simple commands run locally. For longer tasks, connect ChatGPT through Codex, talk to Gemini Live or run [Ollama and Whisper offline](docs/local.md).
 
@@ -94,6 +119,7 @@ In **Settings → Connection**, start with the suggested models. You can save a 
 | Goal | Start here |
 | --- | --- |
 | Talk while the screen changes | [Gemini Live, OpenRouter Live or OpenAI Realtime](https://elreco.github.io/opendive/guides/voice/) for native audio. Check the screen indicator for the active sharing mode. |
+| Use NanoGPT | [Sign in with NanoGPT](docs/nanogpt.md), check subscription quotas and choose a model with vision and tools. Set the key to **Subscription only** in NanoGPT to prevent paid overages. |
 | Use Claude | [Choose a compatible Claude model](https://elreco.github.io/opendive/guides/voice/#can-i-use-claude) with an OpenRouter, Vercel AI Gateway or TrustedRouter key. Use local Whisper to speak. Gateway charges apply. |
 | Ask about a screenshot | [ChatGPT via Codex](https://elreco.github.io/opendive/#chatgpt) or a vision model through OpenRouter API, OpenAI API, Vercel AI Gateway or a compatible endpoint. |
 | Keep processing on this computer | [Local setup](docs/local.md) with a local vision model and Whisper for speech recognition. |

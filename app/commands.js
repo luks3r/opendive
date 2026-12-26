@@ -333,6 +333,29 @@ const tool = {
     },
   },
 };
+function parseTool(text) {
+  let req;
+  try {
+    req = JSON.parse(text);
+  } catch {
+    throw Object.assign(Error("Invalid Cua request"), {
+      code: "INVALID_CUA_REQUEST",
+    });
+  }
+  if (
+    !req ||
+    typeof req.tool !== "string" ||
+    !/^\w+$/.test(req.tool) ||
+    (req.arguments !== undefined &&
+      (!req.arguments ||
+        typeof req.arguments !== "object" ||
+        Array.isArray(req.arguments)))
+  )
+    throw Object.assign(Error("Invalid Cua arguments"), {
+      code: "INVALID_CUA_REQUEST",
+    });
+  return req;
+}
 function validate(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw Error(`Expected 1–${maxSteps} actions`);
@@ -357,7 +380,7 @@ function validate(steps) {
     }
     if (a === "cua") {
       if (steps.length !== 1) throw Error("Use one native tool at a time");
-      require("./cua-actions").parseTool(s.text);
+      parseTool(s.text);
     }
     if (
       a === "launch" &&
@@ -514,6 +537,7 @@ function planFeedback(error) {
   return "No actions ran in this call. Invalid press shortcut. Use one key or modifiers joined with + (primary, ctrl, alt, shift, meta), then one letter, digit, F1-F12 or named key such as enter, tab, escape, space, left, right, up or down. Use separate steps for a sequence, type for literal text, or a visible control. Do not retry the same shortcut or replay previous calls.";
 }
 module.exports = {
+  parseTool,
   planFeedback,
   modelSteps,
   chineseCommands,

@@ -1,5 +1,8 @@
 // Each phrase maps to one action. Keep unrecognized clauses intact for the model.
 const keys = {
+  "следующая вкладка": "ctrl+tab",
+  "предыдущая вкладка": "ctrl+shift+tab",
+  "новая вкладка": "primary+t",
   "new tab": "primary+t",
   "open a new tab": "primary+t",
   "open new tab": "primary+t",
@@ -53,6 +56,17 @@ function shortcut(text, platform) {
   if (relative) return press(keys[relative[1]]);
   const tab = /^(?:go to |switch to )?tab ([1-9])$/.exec(text);
   if (tab) return press("primary+" + tab[1]);
+  const ruArrow = /^нажми (?:клавишу )?стрелку (вверх|вниз|влево|вправо)$/.exec(
+    text,
+  );
+  if (ruArrow)
+    return press(
+      { вверх: "up", вниз: "down", влево: "left", вправо: "right" }[ruArrow[1]],
+    );
+  const ruScroll =
+    /^(?:прокрути|пролистай|скролль)(?: страницу)? (вверх|вниз)$/.exec(text);
+  if (ruScroll)
+    return { action: "scroll", dy: ruScroll[1] === "вверх" ? -600 : 600 };
   const arrow = /^press (?:the )?(left|right|up|down) arrow(?: key)?$/.exec(
     text,
   );
@@ -77,4 +91,55 @@ function shortcut(text, platform) {
   if (/^(?:take a |copy a )?screenshot$/.test(text))
     return { action: "copy_region", x: 0, y: 0, w: 1000, h: 1000 };
 }
-module.exports = { shortcut };
+const isStop = (text) =>
+  /^(?:стоп|остановись|останови выполнение)[.!]?$/iu.test(text.trim());
+const livePrefix =
+  /^(?:ми[ -]?ми|mimi|локально)(?=\s|[,:.!?…—-]|$)[,:.!?…—-]*\s*/iu;
+// This identifies relative navigation, not a global key binding. Only a
+// focused player with known keyboard behavior may skip the visual decision.
+function feedNavigation(text) {
+  if (typeof text !== "string") return;
+  const request = text
+    .toLowerCase()
+    .trim()
+    .replace(livePrefix, "")
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "")
+    .replace(/^пожалуйста,? /, "")
+    .replace(/,? пожалуйста$/, "")
+    .replace(
+      /^(включи|ключи|покажи|открой|листни|переключи|перелистни|пролистай)(?:-| )ка,? /,
+      "$1 ",
+    )
+    .replace(/^ключи /, "включи ")
+    .replace(/шорст$/, "шортс");
+  const ru =
+    /^(?:(?:включи|покажи|открой|листни|перелистни|пролистай|перейди на|переключи(?: на)?|переключись на|можешь (?:включить|показать|открыть|переключить на)) )?(следующий|следующее|предыдущий|предыдущее) (?:шортс?|shorts?|рилс|reels?|ролик|видео|клип)$/.exec(
+      request,
+    );
+
+  const en =
+    /^(?:(?:play|show|open|go to|switch to) )?(?:the )?(next|previous) (?:shorts?|reel|clip|video)$/.exec(
+      request,
+    );
+  if (!ru && !en) return;
+  return {
+    key: (ru ? ru[1].startsWith("след") : en[1] === "next") ? "down" : "up",
+    kind: /(?:рилс|reels?)$/.test(request)
+      ? "reel"
+      : /(?:шортс?|shorts?)$/.test(request)
+        ? "short"
+        : "video",
+  };
+}
+// An explicit relative command authorizes one gesture, never a sequence.
+function feedStep(step, { key, kind }) {
+  if (step?.action === "press") return step.text === key ? step : undefined;
+  if (step?.x == null || step.y == null) return;
+  if (step.action === "click" && kind !== "short") return step;
+  const direction = key === "down" ? 1 : -1;
+  // Cua translates 120 units into one wheel notch.
+  if (step.action === "scroll" && Math.sign(step.dy) === direction)
+    return { ...step, dy: direction * 120 };
+}
+module.exports = { isStop, shortcut, feedNavigation, feedStep, livePrefix };

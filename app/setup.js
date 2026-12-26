@@ -6,6 +6,7 @@ const names = {
   openrouter: "OpenRouter",
   trustedrouter: "TrustedRouter",
   vercel: "Vercel AI Gateway",
+  nanogpt: "NanoGPT",
   deepseek: "DeepSeek",
   custom: "OpenAI-compatible API",
   ollama: "Ollama",
@@ -22,6 +23,8 @@ const descriptions = {
     "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha.",
   vercel:
     "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.",
+  nanogpt:
+    "NanoGPT receives text and screenshots on demand. Audio is transcribed locally.",
   deepseek:
     "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.",
   custom:
@@ -54,18 +57,28 @@ const modelId = () =>
   $("model").hidden ? $("modelList").value : $("model").value.trim();
 const chatWhisper = () => selected() === "chatgpt" && $("localVoice").checked;
 const videoSelected = () => selected() === "chatgpt" && $("liveVideo").checked;
-const gatewayProviders = ["trustedrouter", "vercel", "deepseek", "custom"];
+const gatewayProviders = [
+  "trustedrouter",
+  "vercel",
+  "deepseek",
+  "nanogpt",
+  "custom",
+];
 const routerWhisper = () =>
   selected() === "openrouter" &&
   choices.some((m) => m.id === modelId() && !m.audio);
+const usesZipformer = () =>
+  supportsRussianSpeech(selected(), prefs.dialogBuild) && prefs.ruVoice;
 const usesWhisper = () =>
-  routerWhisper() ||
-  chatWhisper() ||
-  ["studio", "ollama", ...gatewayProviders].includes(selected());
+  !usesZipformer() &&
+  (routerWhisper() ||
+    chatWhisper() ||
+    ["studio", "ollama", ...gatewayProviders].includes(selected()));
 const languageEntry = () =>
   prefs.languages.find(({ id }) => id === $("language").value);
 const speechBlocked = () => usesWhisper() && languageEntry()?.whisper === false;
 const canSpeak = () =>
+  usesZipformer() ||
   videoSelected() ||
   (!speechBlocked() &&
     (chatWhisper() || routerWhisper()
@@ -76,9 +89,13 @@ const canSpeak = () =>
 
 let languageNames;
 function loadLanguages(selectedLanguage = prefs.language) {
-  languageNames = uiLanguage.startsWith("zh-")
-    ? new Intl.DisplayNames(uiLanguage, { type: "language", fallback: "none" })
-    : null;
+  languageNames =
+    uiLanguage.startsWith("zh-") || uiLanguage === "ru"
+      ? new Intl.DisplayNames(uiLanguage, {
+          type: "language",
+          fallback: "none",
+        })
+      : null;
   $("language").replaceChildren(
     new Option(tr("Automatic · Match my request"), "auto"),
     ...prefs.languages.map(({ id, label, native }) => {
@@ -161,6 +178,7 @@ function buttons() {
         ? tr("Use text only")
         : tr("Cancel");
   $("save").disabled =
+    !!nanoPending ||
     checking ||
     pendingProviderLoad ||
     (!choices.length &&
@@ -170,6 +188,7 @@ function buttons() {
         "trustedrouter",
         "vercel",
         "deepseek",
+        "nanogpt",
         "studio",
         "minicpm",
       ].includes(selected()));
@@ -287,6 +306,7 @@ function refreshVoice() {
     videoSelected() || prefs.liveModels[selected()] || selected() === "minicpm";
   $("liveOptions").hidden = !videoSelected();
   $("localVoice").disabled = videoSelected();
+  $("voiceApproval").disabled = !!usesZipformer();
   const id = selected();
   const known =
     id !== "custom" && choices.some((m) => m.id === modelId() && !m.unverified);
@@ -297,6 +317,8 @@ function refreshVoice() {
           provider: id,
           live: !!live,
           whisper: usesWhisper(),
+          zipformer: usesZipformer(),
+          asrModel: prefs.asrModel,
           voice: canSpeak(),
           mic: prefs.permissions?.mic,
           screenAccess: prefs.permissions?.screen,
@@ -327,30 +349,40 @@ function refreshVoice() {
     ? tr(
         "Save the new API URL first. You can then turn on automatic listening here.",
       )
-    : selected() === "minicpm"
-      ? tr(
-          "Starts streaming mic audio and screen images to the local MiniCPM server when OpenDive opens.",
-        )
-      : usesWhisper()
-        ? tr(
-            "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed.",
+    : usesZipformer()
+      ? prefs.liveExecutor === "MiniCPM"
+        ? tr("Voice sessions share your screen and audio with {host}.", {
+            host: prefs.cpmHost,
+          })
+        : tr(
+            "The microphone starts on launch. Speech is transcribed on this Mac. The server receives text and screenshots on demand.",
           )
-        : live
+      : selected() === "minicpm"
+        ? tr(
+            "Starts streaming mic audio and screen images to the local MiniCPM server when OpenDive opens.",
+          )
+        : usesWhisper()
           ? tr(
-              "Opening OpenDive will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
-              {
-                provider:
-                  selected() === "gemini" ? "Google" : tr(routerLiveProvider()),
-              },
+              "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed.",
             )
-          : selected() === "api"
+          : live
             ? tr(
-                "Starts streaming microphone audio to OpenAI when OpenDive opens.",
+                "Opening OpenDive will stream your mic and primary screen to {provider} until you stop. API charges may apply.",
+                {
+                  provider:
+                    selected() === "gemini"
+                      ? "Google"
+                      : tr(routerLiveProvider()),
+                },
               )
-            : tr(
-                "Starts the microphone when OpenDive opens. Spoken commands and screen images go to {provider}.",
-                { provider: names[selected()] },
-              );
+            : selected() === "api"
+              ? tr(
+                  "Starts streaming microphone audio to OpenAI when OpenDive opens.",
+                )
+              : tr(
+                  "Starts the microphone when OpenDive opens. Spoken commands and screen images go to {provider}.",
+                  { provider: names[selected()] },
+                );
   buttons();
 }
 let expandedModels = false;
@@ -372,6 +404,8 @@ function setEmptyModel(key) {
 }
 function providerKeyPlaceholder(id, cred) {
   if (remove) return tr("Key will be removed on save");
+  if (id === "nanogpt" && !cred.saved && !cred.env)
+    return nanoSignedIn ? tr("Signed in") : "sk-nano-…";
   return cred.env
     ? tr("Using {variable}", { variable: cred.env })
     : cred.saved
@@ -385,6 +419,27 @@ function providerKeyPlaceholder(id, cred) {
             : id === "trustedrouter"
               ? "sk-tr-v1-…"
               : "sk-…";
+}
+function updateObserverHint() {
+  const enabled = $("liveExecutor").value === "MiniCPM";
+  $("cpmHostField").hidden = !enabled;
+  $("cpmHint").hidden = $("cpmPrivacy").hidden = !enabled;
+  $("liveExecutor").setAttribute("aria-describedby", enabled ? "cpmHint" : "");
+}
+function showSpeechNotice() {
+  $("notice").textContent =
+    prefs.liveExecutor === "MiniCPM"
+      ? tr(
+          "MiniCPM on {host} receives your screen, app audio and microphone. Your main model receives text and screenshots.",
+          { host: prefs.cpmHost },
+        )
+      : prefs.dialogBuild
+        ? tr(
+            "In Drive, OpenDive updates a local snapshot while you speak. Your model receives final text and screenshots on demand. Audio stays on this Mac.",
+          )
+        : tr(
+            "Audio stays on this Mac. The server receives text and screenshots on demand. Choose a model with vision and tools. Review actions manually.",
+          );
 }
 function relabelProvider() {
   if (pendingProviderLoad) return;
@@ -401,6 +456,7 @@ function relabelProvider() {
       : id === "routerlive"
         ? tr(routerLiveDescription())
         : tr(descriptions[id]);
+  if (usesZipformer()) showSpeechNotice();
   if (cred) {
     $("keyLabel").textContent =
       id === "custom"
@@ -421,12 +477,7 @@ function relabelProvider() {
       option.textContent = tr(emptyModelKey);
     else {
       const m = choiceMap.get(option.value);
-      if (m)
-        option.textContent =
-          m.id +
-          (m.audio && (id === "openrouter" || !usesWhisper())
-            ? tr(" · Voice input")
-            : "");
+      if (m) option.textContent = modelLabel(m);
     }
   }
   if (localStateKey) $("localState").textContent = tr(localStateKey);
@@ -461,6 +512,18 @@ function shortlist(list, saved) {
     .slice(0, 6)
     .map((id) => index.get(id));
 }
+function modelLabel(m) {
+  if (selected() === "nanogpt" && !m.unverified)
+    return (
+      (m.included ? tr("Included") : tr("Outside subscription")) + " · " + m.id
+    );
+  return (
+    m.id +
+    (m.audio && (selected() === "openrouter" || !usesWhisper())
+      ? tr(" · Voice input")
+      : "")
+  );
+}
 function populate(list, custom = false, saved = prefs.models[selected()]) {
   choices = list;
   allowCustom = custom;
@@ -475,18 +538,7 @@ function populate(list, custom = false, saved = prefs.models[selected()]) {
   const menu = $("modelList");
   const manual = selected() === "custom";
   $("modelLabel").htmlFor = manual ? "model" : "modelList";
-  menu.replaceChildren(
-    ...visible.map(
-      (m) =>
-        new Option(
-          m.id +
-            (m.audio && (selected() === "openrouter" || !usesWhisper())
-              ? tr(" · Voice input")
-              : ""),
-          m.id,
-        ),
-    ),
-  );
+  menu.replaceChildren(...visible.map((m) => new Option(modelLabel(m), m.id)));
   if (custom) menu.add(new Option(tr("Custom model…"), "custom"));
   menu.hidden = manual;
   if (list.some((m) => m.id === saved)) menu.value = saved;
@@ -649,9 +701,78 @@ function loadMemory(id) {
 $("remember").onchange = () => {
   $("memoryField").hidden = !$("remember").checked;
 };
+let nanoPending,
+  nanoSignedIn = false;
+function cancelNanoLogin() {
+  if (!nanoPending && !nanoSignedIn) return;
+  nanoPending = undefined;
+  nanoSignedIn = false;
+  void dive.invoke("nanoLogin", false);
+}
+function nanoControls() {
+  const cred = prefs.credentials.nanogpt;
+  const connected = cred.env || cred.saved || nanoSignedIn;
+  $("nanoLogin").hidden = !!connected;
+  $("nanoLogin").textContent = nanoPending
+    ? tr("Cancel sign-in")
+    : tr("Sign in with NanoGPT ↗");
+  $("key").disabled = !!(cred.env || nanoPending || nanoSignedIn);
+  $("key").placeholder = providerKeyPlaceholder("nanogpt", cred);
+  $("nanoUsage").hidden = !connected || remove;
+  $("nanoUsage").disabled = false;
+  buttons();
+}
+$("nanoLogin").onclick = async () => {
+  if (selected() !== "nanogpt") return;
+  if (nanoPending) {
+    cancelNanoLogin();
+    $("nanoStatus").textContent = tr("Sign-in cancelled");
+    nanoControls();
+    return;
+  }
+  if ($("key").value.trim())
+    return warning(
+      tr("Clear the key field before signing in through the browser."),
+    );
+  const attempt = (nanoPending = {});
+  $("nanoStatus").textContent = tr("Opening browser…");
+  nanoControls();
+  const ok = await dive.invoke("nanoLogin", true).catch(() => false);
+  if (nanoPending !== attempt) return;
+  nanoPending = undefined;
+  nanoSignedIn = ok === true;
+  $("nanoStatus").textContent = nanoSignedIn
+    ? tr("Signed in. Save settings to continue.")
+    : tr("Sign-in incomplete. Retry or enter a key.");
+  nanoControls();
+};
+$("nanoUsage").onclick = async () => {
+  const ticket = generation;
+  $("nanoUsage").disabled = true;
+  const usage = await dive.invoke("nanoUsage").catch(() => null);
+  if (generation !== ticket) return;
+  $("nanoUsage").disabled = false;
+  const amount = (n) =>
+    n == null ? tr("no data") : n.toLocaleString(prefs.locale);
+  const mode =
+    {
+      subscription: tr("Included"),
+      paygo: tr("Balance charges may apply"),
+      unavailable: tr("Requests unavailable"),
+    }[usage?.mode] || tr("Unknown plan");
+  $("nanoStatus").textContent = usage
+    ? mode +
+      ". " +
+      tr("Input tokens left today · {day}, this week · {week}.", {
+        day: amount(usage.day),
+        week: amount(usage.week),
+      })
+    : tr("Could not load limits. Check your key.");
+};
 async function loadProvider(login = false, detect = false, refresh = false) {
   if (!refresh) expandedModels = false;
   const ticket = ++generation;
+  if (!refresh) cancelNanoLogin();
   $("chooseSetup").disabled = login;
   const id = selected();
   loadMemory(providerScope(id, prefs.models[id]));
@@ -678,6 +799,7 @@ async function loadProvider(login = false, detect = false, refresh = false) {
   }
   warning();
   $("customBase").hidden = id !== "custom";
+  $("nanoPanel").hidden = id !== "nanogpt";
   $("api").hidden = !cred;
   $("plan").hidden = id !== "chatgpt";
   $("chatVoice").hidden = id !== "chatgpt";
@@ -705,6 +827,10 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     $("key").placeholder = providerKeyPlaceholder(id, cred);
     $("remove").hidden = !cred.saved || !!cred.env;
   }
+  if (id === "nanogpt") {
+    if (!refresh) $("nanoStatus").textContent = "";
+    nanoControls();
+  }
   if (prefs.liveModels[id]) {
     populate(prefs.liveModels[id].map((id) => ({ id, audio: true })));
     return;
@@ -720,8 +846,16 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     );
     return;
   }
+  if (usesZipformer()) {
+    showSpeechNotice();
+    if (id === "custom") {
+      if (!refresh) populate([]);
+      refreshVoice();
+      return;
+    }
+  }
   if (gatewayProviders.includes(id)) {
-    setLocalState("Checking local Whisper…");
+    if (!usesZipformer()) setLocalState("Checking local Whisper…");
     // A refresh keeps the menu, so an overlapping refresh still sees the pick.
     if (!refresh) {
       populate([]);
@@ -731,7 +865,11 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     if (ticket !== generation) return;
     localSpeech = result.speech;
     setLocalState(
-      localSpeech ? "Whisper ready" : "Text only · Start Whisper to use voice",
+      usesZipformer() && prefs.dialogBuild
+        ? "GigaAM v4 · MLX"
+        : localSpeech
+          ? "Whisper ready"
+          : "Text only · Start Whisper to use voice",
     );
     if (id === "custom") {
       refreshVoice();
@@ -757,7 +895,9 @@ async function loadProvider(login = false, detect = false, refresh = false) {
     populate(
       result.models.length
         ? result.models
-        : [{ id: prefs.models[id], unverified: true }],
+        : prefs.models[id]
+          ? [{ id: prefs.models[id], unverified: true }]
+          : [],
       true,
       picked || undefined,
     );
@@ -860,6 +1000,10 @@ $("getKey").onclick = () =>
 $("provider").onchange = () => loadProvider();
 $("remove").onclick = () => {
   remove = true;
+  if (selected() === "nanogpt") {
+    $("nanoUsage").hidden = true;
+    $("nanoStatus").textContent = "";
+  }
   $("key").value = "";
   $("key").placeholder = tr("Key will be removed on save");
   $("remove").hidden = true;
@@ -1076,6 +1220,7 @@ navigator.mediaDevices?.addEventListener?.("devicechange", () => {
     refreshPermissions().catch((e) => warning(tr(message(e))));
 });
 function closeSettings() {
+  cancelNanoLogin();
   $("liveKey").value = "";
   generation++;
   pendingProviderLoad = false;
@@ -1084,10 +1229,145 @@ function closeSettings() {
   taskStrip();
   $("identity").hidden = !prefs?.onboarded;
   companion.start();
+  if (prefs.dialogBuild) threadView.start();
   $("key").value = "";
   resizeBar();
   input.focus();
 }
+let mimiDraft;
+function relabelMimi() {
+  $("cuaTheme").options[0].textContent = tr("Mimi · Sunset");
+  $("cuaTheme").options[1].textContent = tr("Mimi · Iris");
+  $("cursorOptions").querySelector("p").textContent = tr(
+    "Smooth cursor motion without delaying actions.",
+  );
+  const routes = $("recentRoutes");
+  routes.replaceChildren();
+  for (const row of prefs.recentRoutes || []) {
+    const p = document.createElement("p");
+    const route =
+      {
+        provider: tr("Provider"),
+        mimi: tr("Mimi · ") + row.liveEngine,
+        player: tr("Player"),
+        planner:
+          row.liveEngine === "Omni" ? tr("Mimi · Omni") : tr("Mimi · Qwen"),
+        cards: tr("Shorts cards"),
+        media: tr("Player"),
+        greeting: tr("Greeting"),
+      }[row.route] ?? tr("Other");
+    p.textContent = [
+      new Date(row.at).toLocaleTimeString(uiLanguage),
+      row.model
+        ? (row.duplex ? "MiniCPM + " : "") +
+          row.model +
+          tr(" · screenshots ") +
+          row.images
+        : route,
+      row.asrEngine
+        ? tr("Speech ") +
+          row.asrEngine +
+          (row.asrEngine === "GigaAM" ? tr(" · final ") : " ") +
+          row.asrMs +
+          tr(" ms")
+        : null,
+      {
+        pause: tr("pause"),
+        resume: tr("resume"),
+        analysis: tr("video analysis"),
+        recommend: tr("video selection"),
+      }[row.mediaOperation],
+      row.plannerMs ? "Qwen " + row.plannerMs + tr(" ms") : null,
+      tr(row.liveStage),
+      row.wake === "none"
+        ? tr("no wake word")
+        : row.wake === "partial"
+          ? tr("wake word lost")
+          : null,
+      row.elapsedMs + tr(" ms"),
+      tr(row.outcome),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    routes.append(p);
+  }
+  if (!routes.childElementCount)
+    routes.textContent = tr("No commands yet this session.");
+  $("showTimings").disabled = !prefs.timingEnabled;
+  if (!prefs.timingEnabled)
+    $("mimiLogHint").textContent = tr(
+      "Logging is disabled by OPENDIVE_TIMINGS.",
+    );
+  updateChatLimits();
+  showMimiPrompt();
+}
+function updateChatLimits() {
+  const max = prefs.chatMaximum;
+  const stored = $("chatStored").valueAsNumber;
+  const unit = $("chatUnit").value;
+  $("chatContextLabel").textContent =
+    unit === "tokens"
+      ? tr("Estimated tokens")
+      : unit === "chars"
+        ? tr("Characters in context")
+        : tr("Messages in context");
+  const context =
+    unit !== "messages"
+      ? max[unit]
+      : Number.isInteger(stored) && stored >= 2
+        ? Math.min(stored, max.context)
+        : max.context;
+  $("chatTrimHint").hidden = !(stored >= 2 && stored < prefs.chatLimits.stored);
+  $("chatContext").max = context;
+  $("chatLimitHint").textContent = tr(
+    unit === "messages"
+      ? "Storage 2–{stored} · Context 0–{context}. Set context to 0 to exclude history."
+      : "Storage 2–{stored} · Context 0–{context} including session excerpts. Zero excludes history.",
+    { stored: max.stored, context },
+  );
+}
+$("chatStored").oninput = updateChatLimits;
+$("chatUnit").onchange = () => {
+  updateChatLimits();
+  const field = $("chatContext");
+  if (field.valueAsNumber !== 0)
+    field.value =
+      $("chatUnit").value === prefs.chatLimits.unit
+        ? prefs.chatLimits.context
+        : $("chatUnit").value === "chars"
+          ? 32000
+          : $("chatUnit").value === "tokens"
+            ? 8000
+            : Math.min(30, Number(field.max));
+};
+for (const id of ["chatStored", "chatContext"]) {
+  $(id).oninvalid = () => {
+    if (page !== "Mimi") tabs("Mimi");
+  };
+}
+
+function showMimiPrompt() {
+  const role = $("mimiRole").value;
+  $("mimiText").maxLength = prefs.mimiLimits[role];
+  $("mimiText").value = mimiDraft[role];
+  $("mimiRoleHint").textContent = {
+    planner: tr("Rules for tasks and result checks."),
+    observer: tr(
+      "What to notice on screen and in audio. The observer does not receive your profile.",
+    ),
+  }[role];
+}
+$("mimiRole").onchange = showMimiPrompt;
+$("mimiText").oninput = () => {
+  mimiDraft[$("mimiRole").value] = $("mimiText").value;
+};
+$("mimiReset").onclick = () => {
+  const role = $("mimiRole").value;
+  mimiDraft[role] = prefs.mimiDefaults[role];
+  showMimiPrompt();
+  $("mimiText").focus();
+};
+
 async function openSettings(
   saved,
   reconnect = false,
@@ -1096,9 +1376,7 @@ async function openSettings(
   dive.send("stop");
   prefs = saved || (await dive.invoke("settings"));
   notesEditor.load(prefs);
-  practiceDemo.setup(
-    prefs.language && prefs.language !== "auto" ? prefs.language : prefs.locale,
-  );
+  practiceDemo.setup(prefs.locale);
   tested.clear();
   attempted.clear();
   first = !prefs.onboarded;
@@ -1133,7 +1411,27 @@ async function openSettings(
     $(key).checked = prefs[key] === true;
   $("showCursor").checked = prefs.showCursor;
   $("replyCaptions").checked = prefs.replyCaptions;
+  if (prefs.dialogBuild) {
+    $("independentOptions").hidden = false;
+    $("independentPointer").checked = prefs.independentPointer;
+    $("chatStored").max = prefs.chatMaximum.stored;
+    $("chatStored").value = prefs.chatLimits.stored;
+    $("chatUnit").value = prefs.chatLimits.unit;
+    $("chatContext").value = prefs.chatLimits.context;
+    mimiDraft = { ...prefs.mimiPrompts };
+    $("mimiRole").value = "planner";
+    $("cpmHost").value = prefs.cpmHost || "";
+    $("liveExecutor").value = prefs.liveExecutor;
+    updateObserverHint();
+    $("debugTurns").checked = prefs.debugTurns;
+    relabelMimi();
+  }
   $("autoBrowser").checked = prefs.autoBrowser === true;
+  $("phiOptions").hidden = !prefs.phiSupported;
+  $("phiMissing").hidden = !!prefs.phiAvailable;
+  $("phiBrowser").checked = prefs.phiBrowser === true;
+  $("phiBrowser").disabled = !prefs.autoBrowser || !prefs.phiAvailable;
+  $("phiBrowser").dataset.available = prefs.phiAvailable ? "yes" : "no";
   $("debugNotice").hidden = !prefs.autoBrowser;
   $("linuxBrowserHint").hidden = prefs.platform !== "linux";
   $("cursorOptions").hidden = !prefs.showCursor;
@@ -1181,6 +1479,25 @@ $("quit").onclick = () => dive.send("quit");
 $("gear").onclick = () => openSettings();
 async function save(listen) {
   if (page === "Guide" || checking || $("save").disabled) return;
+  if (prefs.dialogBuild) {
+    if (
+      $("liveExecutor").value === "MiniCPM" &&
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/u.test($("cpmHost").value.trim())
+    ) {
+      tabs("Mimi");
+      $("cpmHost").focus();
+      warning(tr("Enter an SSH host alias."));
+      return;
+    }
+    for (const field of [$("chatStored"), $("chatContext")]) {
+      if (!Number.isInteger(field.valueAsNumber) || !field.validity.valid) {
+        tabs("Mimi");
+        field.focus();
+        warning(tr("Enter a whole number in the specified range."));
+        return;
+      }
+    }
+  }
   const id = selected();
   const cred = prefs.credentials[id];
   if (
@@ -1188,6 +1505,7 @@ async function save(listen) {
     cred &&
     !cred.env &&
     !cred.saved &&
+    !(id === "nanogpt" && nanoSignedIn) &&
     !$("key").value.trim()
   ) {
     tabs("Connection");
@@ -1232,6 +1550,7 @@ async function save(listen) {
     prefs = await dive.invoke("save", {
       appNotes: notesEditor.value(),
       provider: id,
+      nanoSignedIn: id === "nanogpt" && nanoSignedIn,
       model: modelId(),
       baseUrl: id === "custom" ? customRoot : undefined,
       language: $("language").value,
@@ -1243,6 +1562,19 @@ async function save(listen) {
       key: cred ? $("key").value.trim() : "",
       remove,
       preferences: $("preferences").value,
+      ...(prefs.dialogBuild && {
+        liveExecutor: $("liveExecutor").value,
+        cpmHost:
+          $("liveExecutor").value === "MiniCPM"
+            ? $("cpmHost").value.trim()
+            : prefs.cpmHost,
+        mimiPrompts: mimiDraft,
+        chatLimits: {
+          stored: $("chatStored").valueAsNumber,
+          context: $("chatContext").valueAsNumber,
+          unit: $("chatUnit").value,
+        },
+      }),
       memoryScope: memoryProvider,
       memory:
         memoryProvider === providerScope(id, modelId()) && $("remember").checked
@@ -1250,6 +1582,7 @@ async function save(listen) {
           : "",
       slow: $("slow").checked,
       autoBrowser: $("autoBrowser").checked,
+      phiBrowser: $("phiBrowser").checked,
       reviewMode: requestedReview,
       voiceApproval: $("voiceApproval").checked,
       shareControls: !$("controlOptions").hidden && $("shareControls").checked,
@@ -1293,7 +1626,9 @@ dive
       $("activeModel").textContent = tr("Wayland · Local commands only");
       return;
     }
+    if (saved.dialogBuild) threadView.start();
     if (!saved.onboarded) {
+      if (saved.dialogBuild) return;
       await openSettings(saved);
       return;
     }
@@ -1366,6 +1701,7 @@ $("uiLanguage").onchange = async () => {
     prefs.messages = updated.messages;
     setUiLanguage(updated.locale, updated.messages);
     settingsNav.relabel();
+    if (prefs.dialogBuild && mimiDraft) relabelMimi();
     $("title").textContent = first
       ? tr("Welcome to OpenDive")
       : tr("OpenDive settings");
@@ -1387,6 +1723,7 @@ $("uiLanguage").onchange = async () => {
     if ($("speed").options[0]?.value === "")
       $("speed").options[0].textContent = tr("Use Codex settings");
     relabelProvider();
+    if (selected() === "nanogpt") nanoControls();
     renderPermissions(prefs.permissions);
     refreshUpdateStatus();
     if (!$("continueTask").hidden)
@@ -1438,7 +1775,14 @@ $("automaticUpdates").onchange = async () => {
 };
 
 $("studio").onclick = () => dive.invoke("studio").catch(fail);
+$("showDebug").onclick = () =>
+  dive.invoke("showTimings", "debug").catch((e) => warning(message(e)));
+$("showTimings").onclick = () =>
+  dive.invoke("showTimings").catch((e) => warning(message(e)));
+$("liveExecutor").onchange = updateObserverHint;
 for (const key of [
+  "independentPointer",
+  "debugTurns",
   "speakReplies",
   "replyCaptions",
   "cuaTheme",
@@ -1466,7 +1810,7 @@ for (const key of [
       fail(e);
     } finally {
       el.disabled = false;
-      if (key !== "cuaTheme" && key !== "replyCaptions") {
+      if (!["debugTurns", "cuaTheme", "replyCaptions"].includes(key)) {
         updateReplyVoices();
         refreshVoice();
       }

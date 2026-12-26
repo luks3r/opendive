@@ -1,0 +1,582 @@
+#chatBar,
+#dialogGrip,
+#dialogHead,
+#dialogStage,
+#dialogFoot,
+.dialogMode
+  #settings
+  :is(
+    #replyOptions,
+    label:has(#autoListen),
+    #voiceNote,
+    label:has(#automaticUpdates),
+    #checkUpdates,
+    #updateStatus
+  ) {
+  display: none;
+}
+
+main.dialogMode:has(#settings[hidden]):has(#command:not(.folded, [hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 22px);
+  max-height: none;
+  background: var(--surface);
+  border-radius: 24px;
+  #dialogHead,
+  #dialogFoot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  #dialogHead {
+    padding: 13px 15px 13px 20px;
+    border-bottom: 1px solid var(--line);
+    -webkit-app-region: drag;
+  }
+  #dialogHead button {
+    background: transparent;
+    color: var(--muted);
+    padding: 7px;
+    border: none;
+    border-radius: 10px;
+  }
+  #dialogHead button:hover:enabled {
+    background: var(--tray);
+    color: var(--ink);
+  }
+  #dialogHead svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  #dialogBrand {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-right: auto;
+    font-size: 16px;
+    font-weight: 750;
+    letter-spacing: -0.4px;
+  }
+  #dialogBrand span {
+    color: var(--muted);
+    font-weight: 450;
+  }
+  #dialogBrand svg {
+    width: 32px;
+    height: 32px;
+    fill: url(#waveInk);
+    stroke: none;
+  }
+  &:not(.mini) #chatBar:not([hidden]) {
+    display: block;
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--line);
+    -webkit-app-region: no-drag;
+    #profileActions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      label {
+        font-size: 12px;
+        font-weight: 650;
+        color: var(--muted);
+      }
+      select {
+        font-weight: 650;
+        background: var(--field);
+      }
+      #profileNew {
+        font-size: 18px;
+        line-height: 1;
+        color: var(--accent);
+        background: var(--tint);
+      }
+    }
+    #chatActions:not([hidden]),
+    #chatConfirm:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    select,
+    #chatQuestion {
+      flex: 1;
+      min-width: 0;
+      width: 0;
+    }
+    select,
+    button {
+      font: 500 13px system-ui;
+      padding: 5px 8px;
+      min-height: 30px;
+      border-radius: 9px;
+    }
+    select {
+      color: var(--ink);
+      background: var(--tray);
+      border: 1px solid var(--line);
+      text-overflow: ellipsis;
+    }
+    button {
+      background: transparent;
+      color: var(--muted);
+      border: 0;
+    }
+    #chatNew {
+      background: var(--tint);
+      color: var(--accent);
+    }
+    #chatYes,
+    #chatDelete:hover {
+      color: var(--accent);
+    }
+    button:hover:enabled {
+      background: var(--tray);
+    }
+    #chatQuestion {
+      font-size: 13px;
+    }
+    small {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 5px;
+    }
+  }
+  #dialogStage {
+    display: flex;
+    position: relative;
+    min-height: 0;
+    flex: 1;
+  }
+  #dialogScroll {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    outline-offset: -3px;
+  }
+  #dialogIntro {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+  }
+  #dialogWave {
+    height: auto;
+    width: min(85%, 320px);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+  h1 {
+    font: 650 27px/1.2 system-ui;
+    letter-spacing: -0.8px;
+    margin: 18px 0 10px;
+  }
+  #dialogIntro p {
+    max-width: 340px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: balance;
+  }
+  #dialogConnect,
+  #dialogLatest {
+    margin-top: 24px;
+    background: var(--ink);
+    color: var(--surface);
+    border: none;
+    padding: 10px 17px;
+    border-radius: 24px;
+    font-weight: 550;
+  }
+  #dialogConnect span {
+    margin-left: 6px;
+  }
+  #dialogLatest {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  #dialogMessages {
+    max-width: 780px;
+    margin: auto;
+    padding: 22px 24px;
+    user-select: text;
+    font: 15px/1.55 system-ui;
+    overflow-wrap: anywhere;
+  }
+  #dialogMessages:empty {
+    display: none;
+  }
+  article + article {
+    margin-top: 23px;
+  }
+  .dialogBy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+  time {
+    color: var(--muted);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .dialogUser {
+    margin-left: auto;
+    width: fit-content;
+    max-width: 86%;
+  }
+  .dialogUser .dialogBy {
+    justify-content: flex-end;
+    color: var(--muted);
+  }
+  .dialogUser div:last-child {
+    white-space: pre-wrap;
+    background: var(--tint);
+    padding: 10px 15px;
+    border-radius: 18px 5px 18px 18px;
+  }
+  .provisional div:last-child:after {
+    content: "";
+    border-right: 2px solid var(--accent);
+    margin-left: 4px;
+  }
+  .dialogMarkdown {
+    overflow-x: auto;
+  }
+  #dialogFoot {
+    order: 8;
+    padding: 12px 24px 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #dialogFoot i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--edge);
+  }
+  #dialogFoot.live i {
+    background: #27ac74;
+  }
+  #dialogFoot small {
+    margin-left: auto;
+    font-size: inherit;
+    max-width: 48%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #command {
+    order: 9;
+    display: flex;
+    align-items: center;
+    flex: none;
+    margin: 0 15px 15px;
+    padding: 8px 10px 8px 16px;
+    gap: 6px;
+    background: var(--field);
+    border: 1px solid var(--edge);
+    border-radius: 19px;
+    -webkit-app-region: no-drag;
+  }
+  #command:focus-within {
+    border-color: var(--accent);
+  }
+  #command #entry {
+    min-height: 0;
+    background: none;
+    box-shadow: none;
+    border: 0;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+  }
+  #prompt {
+    background: none;
+    border: none;
+    box-shadow: none;
+    font: 15px/1.45 system-ui;
+    field-sizing: content;
+    min-height: 24px;
+    max-height: 110px;
+    padding: 0;
+    margin: 0;
+    height: auto;
+    resize: none;
+    overflow: auto;
+  }
+  #sun,
+  #gear,
+  #identity,
+  #fold,
+  #layoutSwitch,
+  #companionName,
+  #companionState {
+    display: none;
+  }
+  #command :is(#go, #stop, #micToggle) {
+    position: static;
+    margin: 0;
+    width: 40px;
+    height: 40px;
+    flex: none;
+  }
+  #response {
+    min-height: 0;
+    max-height: 30vh;
+    overflow: auto;
+    flex: none;
+  }
+  &.dialogAnswered #answer,
+  &.dialogAnswered
+    #response:has(#resultNotice[hidden]):has(#continueTask[hidden]):has(
+      #voiceNotice[hidden]
+    ):has(#whisperHelp[hidden]) {
+    display: none;
+  }
+
+  position: relative;
+  #dialogGrip {
+    display: block;
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    z-index: 3;
+    cursor: nwse-resize;
+    padding: 3px 6px 6px 3px;
+    width: 24px;
+    height: 24px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    touch-action: none;
+  }
+  #dialogGrip svg {
+    pointer-events: none;
+    width: 15px;
+    height: 15px;
+    display: block;
+  }
+  #dialogGrip:hover {
+    color: var(--accent);
+  }
+  #dialogExpand[aria-expanded="true"] {
+    background: var(--tint);
+    color: var(--accent);
+  }
+  &.mini {
+    border-radius: 19px;
+    overflow-y: auto;
+    &.autoHeight {
+      height: auto;
+    }
+    #dialogHead {
+      padding: 5px 10px 1px 13px;
+      border: 0;
+      gap: 2px;
+    }
+    #dialogHead button {
+      padding: 6px;
+      min-height: 26px;
+    }
+    #dialogHead svg {
+      width: 16px;
+      height: 16px;
+    }
+    #dialogBrand {
+      font-size: 13px;
+      letter-spacing: -0.15px;
+      min-width: 0;
+      gap: 6px;
+    }
+    #dialogBrand svg {
+      width: 23px;
+      height: 23px;
+      flex: none;
+    }
+    #dialogBrand span {
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &.listeningNow #dialogBrand svg {
+        transform: scale(calc(1 + var(--micPower, 0) * 0.22));
+      }
+    }
+    &.listeningNow #dialogBrand span {
+      color: var(--accent);
+    }
+    #dialogClear,
+    #dialogIntro,
+    #dialogFoot,
+    #controlDeck,
+    #dialogLatest,
+    article:not(.interrupted) .dialogBy,
+    article:not(:last-child) {
+      display: none;
+    }
+    #dialogStage {
+      flex: 1 0 auto;
+    }
+    &.autoHeight #dialogStage {
+      max-height: 168px;
+    }
+    &:not(.autoHeight) #dialogStage {
+      flex: 1 1 36px;
+    }
+    #dialogScroll {
+      min-height: 0;
+    }
+    #dialogMessages {
+      padding: 6px 16px;
+      font: 14px/1.45 system-ui;
+    }
+    article + article {
+      margin: 0;
+    }
+    .dialogUser {
+      margin: 0;
+      max-width: 100%;
+    }
+    .dialogUser div:last-child {
+      background: none;
+      padding: 0;
+    }
+    #command {
+      padding: 3px 6px 3px 12px;
+      min-height: 42px;
+      border-radius: 14px;
+      margin: 6px 16px 12px 10px;
+    }
+    #prompt {
+      font-size: 14px;
+      max-height: 64px;
+    }
+    #command :is(#go, #stop, #micToggle) {
+      width: 32px;
+      height: 32px;
+      padding: 5px;
+    }
+    #command svg {
+      width: 17px;
+      height: 17px;
+    }
+    #response {
+      max-height: 140px;
+    }
+  }
+}
+
+#profileEditor {
+  -webkit-app-region: no-drag;
+  width: min(415px, calc(100vw - 42px));
+  max-height: calc(100vh - 44px);
+  padding: 20px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  box-shadow: 0 10px 32px #28111d40;
+  &::backdrop {
+    background: #24121c66;
+  }
+  h2 {
+    margin: 0 0 12px;
+    font-size: 19px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    font-weight: 650;
+    margin: 10px 0 4px;
+  }
+  input,
+  textarea,
+  select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font: 14px/1.4 system-ui;
+    user-select: text;
+  }
+  textarea {
+    resize: vertical;
+    min-height: 80px;
+    max-height: 30vh;
+  }
+  p {
+    font: 12px/1.45 system-ui;
+    color: var(--muted);
+  }
+  button {
+    padding: 8px 12px;
+    font-size: 13px;
+    background: var(--tray);
+    color: var(--ink);
+    border: 0;
+    border-radius: 10px;
+  }
+  #profileRhythm {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    select {
+      font-size: 13px;
+    }
+  }
+  #profileButtons:not([hidden]) {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+  #profileReset,
+  #profileDelete {
+    margin-right: auto;
+    background: transparent;
+  }
+  #profileSave,
+  #profileRemove {
+    background: var(--ink);
+    color: var(--surface);
+  }
+  #profileDelete,
+  #profileError {
+    color: var(--accent);
+  }
+  button:hover:enabled {
+    filter: brightness(0.92);
+  }
+}

@@ -8,8 +8,9 @@ module.exports = function overlayDisplay({
   screen,
   shared,
   allowCaption,
+  tr = (text) => text,
 }) {
-  let marks, reply, marksTimer, replyTimer;
+  let marks, reply, marksTimer, replyTimer, pointer, pointerTimer;
 
   function show(display) {
     const b = overlay.getBounds();
@@ -26,9 +27,44 @@ module.exports = function overlayDisplay({
     reply = undefined;
     if (overlay.isDestroyed()) return;
     overlay.webContents.send("mark", { action: "caption", text: "" });
-    if (marks === undefined) overlay.hide();
+    if (marks === undefined && pointer === undefined) overlay.hide();
+  }
+  function hidePointer() {
+    clearTimeout(pointerTimer);
+    if (pointer === undefined) return;
+    pointer = undefined;
+    if (overlay.isDestroyed()) return;
+    overlay.webContents.send("clear", "pointer");
+    if (marks === undefined && !reply) overlay.hide();
+  }
+  // Coordinates belong to the agent's observation. Never sample the mouse.
+  function point(step, prefs) {
+    if (
+      overlay.isDestroyed() ||
+      prefs.showCursor === false ||
+      ![step.x, step.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1000)
+    )
+      return;
+    const display = shared();
+    if (reply && reply.display !== display.id) clearCaption();
+    pointer = { display: display.id, x: step.x, y: step.y };
+    show(display);
+    const { width, height } = display.bounds;
+    overlay.webContents.send("mark", {
+      action: "pointer",
+      gesture: step.action,
+      label: tr("Mimi"),
+      x: Math.min(width - 1, Math.round((step.x * width) / 1000)),
+      y: Math.min(height - 1, Math.round((step.y * height) / 1000)),
+      slow: !!prefs.slow,
+      theme: prefs.cuaTheme,
+    });
+    clearTimeout(pointerTimer);
+    pointerTimer = setTimeout(hidePointer, 4000);
   }
   function clear() {
+    clearTimeout(pointerTimer);
+    pointer = undefined;
     clearTimeout(marksTimer);
     clearTimeout(replyTimer);
     marks = reply = undefined;
@@ -41,6 +77,7 @@ module.exports = function overlayDisplay({
     const display = shared();
     if (step.action === "numbers" || (reply && reply.display !== display.id))
       clearCaption();
+    if (step.action === "numbers") hidePointer();
     marks = display.id;
     show(display);
     overlay.webContents.send("mark", { ...step, guide });
@@ -48,7 +85,7 @@ module.exports = function overlayDisplay({
     if (step.action !== "numbers")
       marksTimer = setTimeout(() => {
         marks = undefined;
-        if (!reply) return clear();
+        if (!reply && pointer === undefined) return clear();
         if (!overlay.isDestroyed()) overlay.webContents.send("clear", "marks");
       }, 7000);
   }
@@ -63,7 +100,12 @@ module.exports = function overlayDisplay({
       return clearCaption();
     const b = bar.getBounds();
     const display = screen.getDisplayMatching(b);
-    if (marks !== undefined && marks !== display.id) return clearCaption();
+    if (
+      [marks, pointer?.display].some(
+        (id) => id !== undefined && id !== display.id,
+      )
+    )
+      return clearCaption();
     const { bounds, workArea } = display;
     const left = workArea.x - bounds.x + 12;
     const top = workArea.y - bounds.y + 12;
@@ -107,5 +149,33 @@ module.exports = function overlayDisplay({
   bar.on("move", position);
   bar.on("resize", position);
   bar.on("hide", clearCaption);
-  return { caption, clearCaption, mark, clear, position };
+  function pointers() {
+    const { id, bounds } = shared();
+    const mouse = screen.getCursorScreenPoint();
+    const x = mouse.x - bounds.x,
+      y = mouse.y - bounds.y;
+    return {
+      user:
+        x >= 0 && x < bounds.width && y >= 0 && y < bounds.height
+          ? [
+              Math.round((1000 * x) / bounds.width),
+              Math.round((1000 * y) / bounds.height),
+            ]
+          : null,
+      mimi:
+        pointer?.display === id && !overlay.isDestroyed() && overlay.isVisible()
+          ? [pointer.x, pointer.y]
+          : null,
+    };
+  }
+  return {
+    pointers,
+    caption,
+    clearCaption,
+    mark,
+    clear,
+    position,
+    point,
+    hidePointer,
+  };
 };

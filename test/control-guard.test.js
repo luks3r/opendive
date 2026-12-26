@@ -1315,3 +1315,44 @@ test("keyboard input without a field waits for a matching screen at dispatch", a
     assert.equal(sent, scenario === "repaint" ? 1 : 0);
   }
 });
+
+test("automatic model dispatch ignores repaint while checking destination and cancellation", async () => {
+  for (const step of [
+    click,
+    { action: "right_click", x: 500, y: 500 },
+    { action: "drag", x: 500, y: 500, toX: 600, toY: 600 },
+    { action: "press", text: "space" },
+    { action: "type", text: "hello" },
+  ]) {
+    for (const mode of ["moving", "window", "stop", "identity"]) {
+      const { guard } = setup({
+        reviewMode: () => "automatic",
+        matches: () => mode !== "identity",
+        snapshot: () => (mode === "identity" ? view(button) : view()),
+      });
+      let win = 7;
+      guard.active = () => 2;
+      guard.pointerWindow = () => win;
+      await guard.observe(await guard.capture(async () => "original"), true);
+      guard.patchMatches = guard.read = guard.delay = assert.fail;
+      const proposal = await guard.before(step, noop, {
+        checkAtDispatch: true,
+        model: true,
+      });
+      if (mode === "window") win++;
+      const check = async () => {
+        if (mode === "stop") guard.controller.abort();
+      };
+      const dispatch = proposal.screenOnly
+        ? guard.checkKeyboard(proposal, step, check)
+        : guard.recheck(proposal, step, { check });
+      if (
+        mode === "window" ||
+        mode === "stop" ||
+        (mode === "identity" && step.action.includes("click"))
+      )
+        await assert.rejects(dispatch);
+      else await dispatch;
+    }
+  }
+});

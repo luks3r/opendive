@@ -1,15 +1,17 @@
-const uiLocales = ["auto", "en", "zh-Hans", "zh-Hant", "ko", "fr"];
+const catalogs = ["ru", "zh-Hans", "zh-Hant", "ko", "fr"];
+const uiLocales = ["auto", "en", ...catalogs];
 
 const translations = { __proto__: null };
 
 if (typeof require === "function") {
-  for (const code of ["ko", "zh-Hans", "zh-Hant", "fr"]) {
+  for (const code of catalogs) {
     translations[code] = require("./locales/" + code + ".json");
   }
 }
 
 function language(locale) {
   if (typeof locale !== "string") return "en";
+  if (/^ru(?:[-_]|$)/i.test(locale)) return "ru";
   if (/^ko(?:[-_]|$)/i.test(locale)) return "ko";
   if (/^fr(?:[-_]|$)/i.test(locale)) return "fr";
   if (!/^zh(?:[-_]|$)/i.test(locale)) return "en";

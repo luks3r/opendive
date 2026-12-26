@@ -750,3 +750,41 @@ test("Stop during ChatGPT's extra observation cancels the follow-up, including a
   assert.deepEqual(events, [tool.params.arguments.steps]);
   bot.close();
 });
+
+test("ChatGPT receives sampled stills and the current desktop separately", async () => {
+  const { bot } = client(Mock, {
+    sampleMedia: async () => ({
+      message: "One frame",
+      content: [
+        { type: "text", text: "Elapsed 0s" },
+        { type: "image_url", image_url: { url: "still" } },
+      ],
+    }),
+  });
+  await bot.ask("Describe the video");
+  await bot.receive({
+    ...tool,
+    params: {
+      ...tool.params,
+      tool: "sample_media",
+      arguments: {
+        source: "region",
+        count: 1,
+        interval_seconds: 1,
+        x: 50,
+        y: 50,
+        w: 500,
+        h: 500,
+      },
+    },
+  });
+  const result = bot.server.messages.at(-1).result;
+  assert.equal(result.success, true);
+  assert.deepEqual(
+    result.contentItems
+      .filter((c) => c.type === "inputImage")
+      .map((c) => c.imageUrl),
+    ["still", "sample"],
+  );
+  bot.close();
+});

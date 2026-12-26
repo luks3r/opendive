@@ -23,6 +23,22 @@ Use `visit https://example.org/` to request a specific HTTPS homepage in your de
 
 A model may request another public HTTPS homepage. Check the hostname in the approval prompt. The website action rejects credentials, ports, addresses with paths or query strings, and local file links. To work on a private shared drawing, open it yourself first and ask OpenDive to work in that tab.
 
+## Dialog media commands
+
+In Dialog desktop mode with NanoGPT or a custom gateway, enable browser integration and focus the player in one ordinary Phi window. Try **Мими, поставь на паузу** or **Сними с паузы**. OpenDive checks the current HTTPS tab, changes playback only when needed and verifies the result. Multiple active players can prevent a match. Embedded or custom players may be inaccessible.
+
+**Мими, какие видео есть?** lists readable card titles locally in Phi. For a model recommendation, ask **Посмотри, какие видео есть, выбери то, что мне может понравиться** without the local prefix. The provider can use the screen, visible card titles, available links, saved preferences and recent dialogue. Choosing a recommendation leaves playback unchanged.
+
+**Проанализируй видео** requests up to four frames a second apart and active subtitle cues from a visible Phi video. If direct sampling is unavailable, the model can request a screen region. These requests share evidence with the configured provider. The local prefix keeps requests on this Mac.
+
+## Analyze a visible video
+
+With a vision model connected through ChatGPT or a compatible Chat Completions provider, try “Describe how the scene changes over the next ten seconds. Take a frame every two seconds and mention any visible captions.” Keep the player visible on the primary display during sampling.
+
+The model can call `sample_media` on desktops with foreground tracking. It can crop a fixed rectangle from the shared screen on any site, including an embedded player. In a bound Phi tab it can also read a single visible HTML video directly when the page permits it. Each call takes up to eight stills, spaced 0.5 to 10 seconds apart over at most 30 seconds. Capture latency can affect timing. A paused HTML video yields one still.
+
+The provider receives the sampled images and the usual desktop view. The rectangle includes anything covering that area. The tool does not record sound, change playback or download files. For speech, ask the model to check captions or a transcript. Selected-window and isolated-tab sessions do not expose this tool.
+
 ## What runs locally?
 
 - **Typed commands.** OpenDive checks the whole phrase before asking a model. Matching commands run directly. For a strict offline test, use **Skip for now** with no provider configured. With a provider connected, a phrase that doesn't match can go to the model. Use **Stop** to end any live sharing session first.
@@ -179,7 +195,9 @@ In **Settings → Safety & privacy → Action approval**, the default is **Ask f
 
 Numbered selections require approval outside Never ask. External MCP clients always require approval. Switching providers or changing the custom API root restores the default. OpenDive still checks the target and pauses if you take control or an action has no visible effect.
 
-After an input that should affect the screen, OpenDive checks for a visible response. For a click with coordinates it checks the area around the click, so an animation elsewhere doesn't count as feedback. If that area stays the same after a second sample, OpenDive skips dependent steps and asks the model to inspect the new image. The click may have worked elsewhere on the screen. A changed image alone cannot prove that a payment, save or other operation succeeded. Check the result in the app.
+After an input that should affect the screen, OpenDive checks for a visible response. For a click with coordinates it checks the area around the click, so an animation elsewhere doesn't count as feedback. If that area stays the same after a second sample, OpenDive skips dependent steps and asks the model to inspect the new image. The click may have worked elsewhere on the screen. Model-driven desktop tasks stop after two unconfirmed clicks without a verified input between them. Reading a tab or moving the pointer cannot reset this count. A changed image alone cannot prove that a payment, save or other operation succeeded. Check the result in the app.
+
+For a single next or previous video request, OpenDive Dialog can check the focused player locally while Russian speech recognition is still running. A partial transcript never triggers input. In automatic mode on macOS, if Accessibility identifies the same focused YouTube Short again at dispatch, OpenDive sends one arrow key and checks for a changed video ID. Otherwise the visual route asks the model for one gesture on the visible player. For an explicit next or previous Short, the visual route allows only the matching arrow or one wheel notch. Continue cannot restart that command as a general desktop task. The visual route skips a second model request for confirmation. A receipt for an input does not establish that playback changed. New speech interrupts pending work but cannot undo input already delivered.
 
 **Share control names with the model** in **Settings → Safety & privacy** is optional. It can help distinguish similar targets. Check [what gets shared](../SECURITY.md#active-window-controls) before turning it on.
 
@@ -188,3 +206,24 @@ After an input that should affect the screen, OpenDive checks for a visible resp
 Select **Background** in the companion and choose an open, supported window. The selection lasts until you exit background mode or quit OpenDive. The agent uses controls from that window and will not redirect clicks to the foreground. Stop still cancels work. If the window closes or the app cannot accept background input, OpenDive may need you to intervene.
 
 For foreground work, **Adaptive** with **Never ask** lets a brief key press or mouse button press during planning invalidate the pending plan. OpenDive waits for quiet in the original window and requests a fresh observation. Changing windows, ongoing input, and input during dispatch can still stop the task.
+
+### OpenDive Dialog Live on Apple Silicon
+
+With NanoGPT or a custom gateway configured in Dialog, prefix a typed or locally transcribed command with **Мими,** in foreground desktop mode. Try **Мими, покажи где Next** for a temporary circle or **Мими, нажми кнопку Next** for one guarded input. Only use this for simple actions. The model can mistake the target. An explicit Live command finishes locally even if the worker fails. Other commands still use the configured routes. The local planner uses Qwen3.5 4B MLX 4-bit. It receives the request, foreground app, focused player signal, available tools and up to three recent local results in the same window. It can ask for screen evidence, get frames or visible links, answer locally, select a player operation or ask B or C to locate a target. A separate local inference checks the kind of input requested before local execution. Either inference can be wrong.
+
+**Локальный планировщик без обращения «Мими»** also runs this first decision for ordinary foreground requests. This setting inherits the previous local feed toggle. Without the prefix, requests may go to the configured provider, including screen images and tool results. The provider can use the native desktop and browser catalog and `current_media` for direct player controls. It gets an updated execution record after tool calls. The local-only prefix is specific to Dialog foreground mode. Existing exact desktop shortcuts, Stop and saved workflows remain separate.
+
+Recent local results stay in memory for the active session and reset on a different foreground window. They are separate from provider conversation history. The detailed debug log can include prompts and responses from both. Run `node scripts/check-core.cjs` to exercise local decisions on a simulated foreground tab with all desktop effects stubbed.
+
+Open **Settings → Мими** or choose **OpenDive Live · Исполнитель** in the menu bar. Changes to the executor and the planner toggle take effect immediately. **Показать журнал в Finder** reveals the local timing log. Each new record can identify the route, whether the local prefix survived transcription, the last local phase and the number of verified steps. The log excludes transcripts, screenshots and audio. C uses SkyDuplex 4B Q4 on Metal. B uses LFM3 Q4 to select a control and d1 Desktop MLX 8-bit to locate it. Selecting a model preloads it. Idle workers unload after two minutes. Live samples the active screen during the command and may request another frame while waiting. New speech interrupts the turn. Timing counters in the app data directory's `timings.jsonl` include startup and model calls, with a 10 MB limit.
+
+For development, run `scripts/setup-live.sh` with Homebrew and uv before building Dialog. The app expects the build machine's absolute Python environment path, local Hugging Face cache and Homebrew llama.cpp (tested with 1.2.0). Run `node scripts/check-live.cjs "dist/live/mac-arm64/OpenDive Dialog.app/Contents/Resources"` to test both engines against a synthetic screen with desktop input disabled.
+
+### Debugging a wrong selection in Dialog
+
+In **Settings → Мими**, the last five completed turns show the actual route, independently of the selected local model. **Подробный лог отладки** enables a separate private text log. **Показать подробный лог** reveals `~/Library/Application Support/OpenDive Dialog/mimi-debug.jsonl`. Each line is a JSON event with wall time, a per-turn ID and elapsed milliseconds. Group events by ID. The last event of an interrupted turn can be a request without a response.
+
+- Compare `start.selected` with the actual route in `end`. The latter can be `provider`, `mimi`, `greeting`, `player` `cards`, `media` or `planner`. A selected B or C is a preference. It does not force local inference. Compare the transcript with the routed text, and check whether the wake name appeared only in partial speech.
+- Provider requests include the system text, task, current text observation and tool names. Responses summarize tool choices. Local responses include working image size, model output and, when available, the detector box and confidence. The log does not reproduce the full conversation or visual input.
+- Compare the normalized proposal with the desktop point in macOS points and the driver point in driver pixels. Only compare coordinates after scaling by the corresponding dimensions. An input receipt alone does not confirm the requested video.
+- In foreground Phi with browser integration enabled, explicit positional requests such as **Включи четвёртый шортс слева** and **Открой предпоследний шортс** can use visible links directly, without invoking either model. Use the format name in the command. Card coordinates are viewport percentages. The link handle is rechecked before clicking, and the final Short ID is checked before confirming.

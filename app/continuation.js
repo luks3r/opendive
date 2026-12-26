@@ -1,5 +1,6 @@
 // Keep a single private checkpoint briefly in memory. The renderer gets
 // a ticket, never the request, an executable tail or an approval.
+const { stalledClicks } = require("./tasks");
 const { nextStep } = require("./workspace");
 class Continuation {
   #pending;
@@ -47,6 +48,8 @@ function checkpoint(task, goal, provider, scope, recovery, pending) {
     task.provider !== provider ||
     ["local", "mcp"].includes(task.provider) ||
     task.denied ||
+    task.singleTurn ||
+    stalledClicks(task.steps) ||
     goal.length > 8000
   )
     return;

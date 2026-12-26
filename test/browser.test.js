@@ -79,6 +79,13 @@ test("stored profile permission is explicit, separate from Never ask and reset o
   assert.equal(save({}, "true").autoBrowser, false);
   assert.equal(save({}, true).autoBrowser, true);
   assert.equal(save({ provider: "api" }, true).autoBrowser, false);
+  assert.equal(save({}, true).phiBrowser, false);
+  const phi = (config, autoBrowser) =>
+    saveConfig(config, { ...form, autoBrowser, phiBrowser: true }, null, {})
+      .phiBrowser;
+  assert.equal(phi({}, true), true);
+  assert.equal(phi({}, false), false);
+  assert.equal(phi({ provider: "api" }, true), false);
 });
 test("bind on demand, prepare on Cua setup refusal, reuse without a second prompt and disconnect", async () => {
   const { access, driver, signal, sent } = fixture();
@@ -385,6 +392,8 @@ test("desktop discovery only uses scoped tab commands on opt-in and never expose
     "get_browser_state",
   ]);
   assert.equal(probes, 1);
+  const withPhi = await catalog(driver, false, 1000, false, true, true);
+  assert.ok(withPhi.some((tool) => tool.name === "phi_tab"));
   driver.browserTools = async () => {
     throw Error("unavailable");
   };
@@ -404,4 +413,183 @@ test("desktop discovery only uses scoped tab commands on opt-in and never expose
       /Apps & tools/,
     );
   }
+});
+
+test("empty, partial or mixed desktop reads discover windows without binding, then accept an exact choice", async () => {
+  const { driver, signal, access, sent } = fixture();
+  const read = (args) =>
+    modelTool(
+      driver,
+      step("get_browser_state", args),
+      signal,
+      async () => {},
+      null,
+      false,
+      null,
+      { access },
+    );
+  for (const args of [
+    {},
+    { pid: w.pid },
+    { tab_id: "tab" },
+    { ...request, ...ids },
+    { pid: "51", window_id: "94" },
+  ]) {
+    const report = await read(args);
+    assert.match(report, /candidates/);
+    assert.match(report, /"window_id":94/);
+    assert.equal(access.attached, undefined);
+  }
+  assert.ok(sent.every(([name]) => name === "list_windows"));
+  assert.match(await read(request), /target_id/);
+  assert.equal(access.attached, true);
+});
+test("discovery finds other Spaces but never binds invisible windows or exposes raw window metadata", async () => {
+  const signal = new AbortController().signal;
+  const offscreen = {
+    ...w,
+    app_name: "Phi",
+    title: "Video",
+    is_on_screen: false,
+    privateMetadata: "secret",
+  };
+  const desktop = {
+    call: async (name) => {
+      assert.equal(name, "list_windows");
+      return {
+        windows: [
+          offscreen,
+          { ...offscreen, title: "" },
+          { ...w, layer: 25 },
+          { ...w, minimized: true },
+          { ...w, app_name: "Notes" },
+        ],
+      };
+    },
+  };
+  const access = new Access(desktop, null, undefined, () => true);
+  const result = await access.call("get_browser_state", {}, signal);
+  assert.deepEqual(result.candidates, [
+    { ...request, app_name: "Phi", title: "Video", is_on_screen: false },
+  ]);
+  await assert.rejects(access.call("get_browser_state", request, signal), {
+    code: "MCP_NO_INPUT",
+  });
+  assert.equal(
+    (await new Access(desktop).call("get_browser_state", {}, signal)).candidates
+      .length,
+    0,
+  );
+});
+test("stop during discovery discards the result and a refused session cannot discover", async () => {
+  const controller = new AbortController();
+  const access = new Access({
+    call: async () => {
+      controller.abort();
+      return { windows: [w] };
+    },
+  });
+  await assert.rejects(
+    access.call("get_browser_state", {}, controller.signal),
+    { name: "AbortError" },
+  );
+  const { driver, signal, access: denied, sent } = fixture();
+  driver.probe = {
+    structuredContent: { refusal: { code: "browser_consent_denied" } },
+  };
+  await assert.rejects(denied.call("get_browser_state", request, signal));
+  const n = sent.length;
+  await assert.rejects(denied.call("get_browser_state", {}, signal), /refused/);
+  assert.equal(sent.length, n);
+});
+
+test("one gateway turn can recover a mixed read, activate the requested window and bind it", async (t) => {
+  const { CustomGateway } = require("../app/vercel");
+  const { driver, signal, access } = fixture();
+  const original = driver.call.bind(driver);
+  let front = false,
+    answer,
+    round = 0;
+  driver.connect = async () =>
+    new Map([
+      ["get_browser_state", {}],
+      ["bring_to_front", {}],
+    ]);
+  driver.call = async (name, args, ...rest) => {
+    if (name === "list_windows")
+      return { windows: [{ ...w, title: "Lectures", is_on_screen: front }] };
+    if (name === "bring_to_front") {
+      assert.deepEqual(args, request);
+      assert.equal(front, false);
+      front = true;
+      return { status: "ok" };
+    }
+    return original(name, args, ...rest);
+  };
+  const client = new CustomGateway(
+    "",
+    {
+      baseUrl: "https://example.org/v1",
+      arm() {},
+      status() {},
+      cancel() {},
+      error: assert.fail,
+      nativeCatalog: ["get_browser_state", "bring_to_front"].map((name) => ({
+        type: "function",
+        name,
+      })),
+      frame: async () => (front ? "front" : "away"),
+      act: async ([s]) =>
+        modelTool(
+          driver,
+          s,
+          signal,
+          async () => {},
+          null,
+          false,
+          null,
+          JSON.parse(s.text).tool === "get_browser_state"
+            ? { access }
+            : undefined,
+        ),
+      done: (value) => {
+        answer = value;
+      },
+    },
+    async (_, options) => {
+      const { messages } = JSON.parse(options.body);
+      const reply = (message) => Response.json({ choices: [{ message }] });
+      const call = (name, args) =>
+        reply({
+          role: "assistant",
+          tool_calls: [
+            {
+              id: String(round),
+              type: "function",
+              function: { name, arguments: JSON.stringify(args) },
+            },
+          ],
+        });
+      const result = messages.at(-2).content;
+      switch (++round) {
+        case 1:
+          return call("get_browser_state", { ...request, ...ids });
+        case 2:
+          assert.match(result, /Lectures/);
+          assert.match(result, /bring_to_front/);
+          return call("bring_to_front", request);
+        case 3:
+          assert.equal(messages.at(-1).content.at(-1).image_url.url, "front");
+          return call("get_browser_state", request);
+        default:
+          assert.match(result, /target_id/);
+          assert.match(messages[1].content[0].text, /Lectures/);
+          return reply({ content: "Нашёл" });
+      }
+    },
+  );
+  t.after(() => client.close());
+  await client.ask("Найди окно Lectures");
+  assert.equal(answer, "Нашёл");
+  assert.equal(round, 4);
 });

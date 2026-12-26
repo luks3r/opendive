@@ -8,12 +8,21 @@ function providerScope(provider, model) {
     : provider;
 }
 
+function supportsRussianSpeech(provider, dialogBuild) {
+  return (
+    ["custom", "nanogpt"].includes(provider) ||
+    (provider === "deepseek" && !!dialogBuild)
+  );
+}
+
 // Describe the current route. Never probe a device or enable sharing here.
 function modelMode(
   {
     provider,
     live,
     whisper,
+    zipformer,
+    asrModel,
     voice,
     driver,
     replies,
@@ -30,17 +39,23 @@ function modelMode(
   const streamed = live || readOnly || provider === "api";
   const input = ["restricted", "settings"].includes(mic)
     ? t("Microphone blocked")
-    : voice === false
-      ? whisper
-        ? t("Text only (local Whisper unavailable)")
-        : t("Text only")
-      : whisper
-        ? t("Local Whisper transcript")
-        : streamed
-          ? t("Streaming microphone")
-          : voice === true
-            ? t("Audio clips")
-            : t("Audio support unknown");
+    : zipformer
+      ? asrModel === "GigaAM"
+        ? "GigaAM v4 · MLX"
+        : asrModel && asrModel !== "Zipformer"
+          ? "Zipformer + " + asrModel
+          : "Zipformer RU · Silero VAD"
+      : voice === false
+        ? whisper
+          ? t("Text only (local Whisper unavailable)")
+          : t("Text only")
+        : whisper
+          ? t("Local Whisper transcript")
+          : streamed
+            ? t("Streaming microphone")
+            : voice === true
+              ? t("Audio clips")
+              : t("Audio support unknown");
   const screen = bound
     ? t("Selected window only")
     : screenAccess === "restricted"
@@ -82,4 +97,9 @@ const reviewHints = {
     "The model can click, type, use keyboard shortcuts, record your screen and replace your clipboard without asking. This also allows numbered selections, native tools, app launches, websites and workflows without review.",
 };
 if (typeof module !== "undefined")
-  module.exports = { modelMode, providerScope, reviewHints };
+  module.exports = {
+    supportsRussianSpeech,
+    modelMode,
+    providerScope,
+    reviewHints,
+  };

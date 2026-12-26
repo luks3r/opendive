@@ -528,3 +528,391 @@ test("gateway can revise an invalid shortcut with no partial input", async () =>
     /Invalid press/,
   );
 });
+
+test("media samples reach the model in order with a fresh desktop for subsequent actions", async () => {
+  const requests = [],
+    errors = [];
+  const client = makeClient(async (_, req) => {
+    const body = JSON.parse(req.body);
+    requests.push(body);
+    const message =
+      requests.length === 1
+        ? {
+            role: "assistant",
+            tool_calls: [
+              {
+                id: "sample1",
+                type: "function",
+                function: {
+                  name: "sample_media",
+                  arguments: JSON.stringify({
+                    source: "region",
+                    x: 50,
+                    y: 50,
+                    w: 500,
+                    h: 400,
+                    count: 2,
+                    interval_seconds: 1,
+                  }),
+                },
+              },
+            ],
+          }
+        : { role: "assistant", content: "Two frames." };
+    return Response.json({ choices: [{ message }] });
+  }, errors);
+  client.sampleMedia = async () => ({
+    message: "2 frames",
+    content: ["first", "second"].map((url) => ({
+      type: "image_url",
+      image_url: { url },
+    })),
+  });
+  client.done = () => {};
+  await client.ask("Describe the video");
+  assert.deepEqual(errors, []);
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0].tools.some((t) => t.function.name === "sample_media"));
+  assert.deepEqual(
+    requests[1].messages
+      .at(-1)
+      .content.filter((c) => c.type === "image_url")
+      .map((c) => c.image_url.url),
+    ["first", "second", "data:image/jpeg;base64,AA=="],
+  );
+});
+
+test("the original grid remains available through discovery, then retires on input", async () => {
+  const errors = [],
+    frames = ["original", "reordered", "opened"],
+    observations = [];
+  const client = makeClient(async (_, req) => {
+    const { messages } = JSON.parse(req.body);
+    observations.push(
+      messages
+        .at(-1)
+        .content.filter((c) => c.type === "image_url")
+        .map((c) => c.image_url.url),
+    );
+    const name = ["list_windows", "browser_click"][observations.length - 1];
+    const message = name
+      ? {
+          role: "assistant",
+          tool_calls: [
+            {
+              id: name,
+              type: "function",
+              function: {
+                name,
+                arguments: JSON.stringify(
+                  name === "browser_click" ? { ref: "@5" } : {},
+                ),
+              },
+            },
+          ],
+        }
+      : { role: "assistant", content: "Opened" };
+    return Response.json({ choices: [{ message }] });
+  }, errors);
+  client.nativeCatalog = ["list_windows", "browser_click"].map((name) => ({
+    name,
+    type: "function",
+    parameters: { type: "object" },
+  }));
+  client.frame = async () => frames.shift();
+  client.act = async () => "ok";
+  client.done = () => {};
+  await client.ask("Open the second clip");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(observations, [
+    ["original"],
+    ["original", "reordered"],
+    ["opened"],
+  ]);
+});
+
+test("a confirmed spoken adjacent Short bypasses browser, screen and provider", async () => {
+  const errors = [],
+    done = [];
+  const client = makeClient(assert.fail, errors);
+  client.frame = assert.fail;
+  client.nativeCatalog = { current: assert.fail };
+  client.navigateFeed = async ({ key, kind }) => {
+    assert.equal(key, "down");
+    assert.equal(kind, "short");
+    return { verified: true, message: "Ролик переключён." };
+  };
+  client.done = (text) => done.push(text);
+  await client.runTurn("включи ка следующий шортс", { spoken: true });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(done, ["Ролик переключён."]);
+});
+
+test("uncertain feed focus uses one visible gesture without waiting for tab discovery or exposing more tools", async () => {
+  const errors = [],
+    sent = [],
+    requests = [];
+  const client = makeClient(async (_, req) => {
+    const body = JSON.parse(req.body);
+    requests.push(body);
+    if (requests.length === 1)
+      return toolResponse(
+        JSON.stringify({ steps: [{ action: "press", text: "down" }] }),
+        "tool_calls",
+      );
+    return Response.json({
+      choices: [
+        { message: { role: "assistant", content: "Следующий ролик." } },
+      ],
+    });
+  }, errors);
+  client.nativeCatalog = { current: assert.fail };
+  client.shorts = client.sampleMedia = assert.fail;
+  client.navigateFeed = async () => undefined;
+  client.act = async (steps) => {
+    sent.push(steps);
+  };
+  client.frame = async () => (requests.length ? "after" : "before");
+  client.done = () => {};
+  await client.ask("Включи следующий шортс");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(
+    requests[0].tools.map((t) => t.function.name),
+    ["desktop"],
+  );
+  assert.equal(requests.length, 1);
+  assert.deepEqual(
+    requests[0].tools[0].function.parameters.properties.steps.items.properties
+      .action.enum,
+    ["press", "scroll"],
+  );
+  assert.equal(sent.length, 1);
+});
+test("a relative voice command cannot wait for an old window or act after focus changes", async () => {
+  const errors = [],
+    done = [];
+  const client = makeClient(assert.fail, errors);
+  client.navigateFeed = assert.fail;
+  client.done = (text) => done.push(text);
+  await client.runTurn("Включи следующий шортс", {
+    spoken: true,
+    speechFrame: { check: () => false, wait: assert.fail },
+  });
+  assert.deepEqual(errors, []);
+  assert.match(done[0], /отменил/);
+});
+
+test("fragmented DSML is neither displayed nor dispatched and the session stays usable", async () => {
+  const errors = [],
+    previews = [],
+    done = [];
+  const content =
+    '\\\n\\\n<｜DSML｜ calls><｜DSML｜ invoke name="desktop">secret</｜DSML｜ invoke>';
+  const stream = [...content]
+    .map(
+      (c, i) =>
+        "data: " +
+        JSON.stringify({
+          choices: [
+            {
+              delta: { content: c },
+              finish_reason: i === content.length - 1 ? "stop" : null,
+            },
+          ],
+        }) +
+        "\n\n",
+    )
+    .join("");
+  const client = makeClient(
+    async () =>
+      new Response(stream, {
+        headers: { "content-type": "text/event-stream" },
+      }),
+    errors,
+  );
+  client.status = (text, preview) => {
+    if (preview) previews.push(text);
+  };
+  client.done = (...args) => done.push(args);
+  await client.ask("Click");
+  assert.deepEqual(previews, []);
+  assert.deepEqual(client.history, []);
+  assert.equal(done[0][2], "Check result");
+  assert.doesNotMatch(done[0][0], /DSML|secret/);
+  client.request = async () =>
+    Response.json({ choices: [{ message: { content: "<video> ok" } }] });
+  await client.ask("Which tag?");
+  assert.equal(done[1][0], "<video> ok");
+  assert.deepEqual(errors, []);
+});
+
+test("only the validated native call runs when DSML accompanies it or echoes after it", async () => {
+  const errors = [],
+    sent = [],
+    done = [];
+  const content = '<|DSML| calls><|DSML| invoke name="desktop">';
+  let rounds = 0;
+  const client = makeClient(async (_, req) => {
+    assert.doesNotMatch(req.body, /DSML/);
+    if (rounds++) return Response.json({ choices: [{ message: { content } }] });
+    const result = await toolResponse(
+      JSON.stringify({ steps: [{ action: "click", x: 963, y: 573 }] }),
+      "tool_calls",
+    ).json();
+    result.choices[0].message.content = content;
+    return Response.json(result);
+  }, errors);
+  client.act = async (steps) => {
+    sent.push(steps);
+  };
+  client.done = (...args) => done.push(args);
+  await client.ask("Click");
+  assert.equal(sent.length, 1);
+  assert.equal(done[0][2], "Check result");
+  assert.deepEqual(client.history, []);
+  assert.deepEqual(errors, []);
+});
+
+test("typed and spoken Live tasks finish without a provider request", async () => {
+  const errors = [],
+    answers = [];
+  const client = makeClient(assert.fail, errors);
+  client.localTurn = async (text) => ({ message: text });
+  client.done = (text) => answers.push(text);
+  await client.ask("Мими, нажми Next");
+  await client.runTurn("Мими, покажи где Next", { spoken: true });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(answers, ["Мими, нажми Next", "Мими, покажи где Next"]);
+});
+
+test("media review includes evidence before the first request and has no input tools", async () => {
+  for (const kind of ["analysis", "recommend"]) {
+    const errors = [],
+      requests = [];
+    const client = makeClient(async (_, opts) => {
+      requests.push(JSON.parse(opts.body));
+      return Response.json({ choices: [{ message: { content: "Ок" } }] });
+    }, errors);
+    client.preferences = "Люблю астрофизику";
+    client.done = () => {};
+    client.inspectMedia = async (op) => {
+      assert.equal(op, kind);
+      return {
+        boundVideo: true,
+        items: kind === "recommend" ? [{ title: "Квазары" }] : [],
+      };
+    };
+    client.sampleMedia = async (args) => {
+      assert.equal(kind, "analysis");
+      assert.deepEqual(args, {
+        source: "video",
+        count: 4,
+        interval_seconds: 1,
+      });
+      return {
+        captured: 1,
+        message: "1 frame",
+        content: [
+          { type: "text", text: "Player time 42.00s" },
+          {
+            type: "image_url",
+            image_url: { url: "data:image/jpeg;base64,BB==" },
+          },
+        ],
+      };
+    };
+    await client.ask(
+      kind === "analysis" ? "Проанализируй видео" : "Какие видео есть?",
+    );
+    assert.deepEqual(errors, []);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].tools, undefined);
+    assert.match(
+      JSON.stringify(requests[0].messages),
+      kind === "analysis" ? /42.00s.*BB==/ : /астрофизику.*Квазары/,
+    );
+  }
+});
+
+test("unreadable video permits only one region sample and retains captions", async () => {
+  const requests = [],
+    errors = [],
+    sources = [];
+  const client = makeClient(async (_, req) => {
+    const body = JSON.parse(req.body);
+    requests.push(body);
+    const message =
+      requests.length === 1
+        ? {
+            role: "assistant",
+            tool_calls: [
+              {
+                id: "sample",
+                type: "function",
+                function: {
+                  name: "sample_media",
+                  arguments: JSON.stringify({
+                    source: "region",
+                    x: 10,
+                    y: 15,
+                    w: 800,
+                    h: 600,
+                    count: 1,
+                    interval_seconds: 1,
+                  }),
+                },
+              },
+            ],
+          }
+        : { role: "assistant", content: "Один кадр" };
+    return Response.json({ choices: [{ message }] });
+  }, errors);
+  client.inspectMedia = async () => ({ boundVideo: true });
+  client.canSampleVideo = () => true;
+  client.sampleMedia = async ({ source }) => {
+    sources.push(source);
+    return source === "video"
+      ? {
+          captured: 0,
+          message: "Only captions",
+          content: [{ type: "text", text: "captions at 25s" }],
+        }
+      : {
+          captured: 1,
+          message: "1 frame",
+          content: [{ type: "image_url", image_url: { url: "region" } }],
+        };
+  };
+  client.done = () => {};
+  await client.ask("Проанализируй видео");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(sources, ["video", "region"]);
+  assert.deepEqual(
+    requests[0].tools.map((t) => t.function.name),
+    ["sample_media"],
+  );
+  assert.deepEqual(
+    requests[0].tools[0].function.parameters.properties.source.enum,
+    ["region"],
+  );
+  assert.equal(requests[1].tools, undefined);
+  assert.match(JSON.stringify(requests[1].messages), /captions at 25s.*region/);
+});
+
+test("provider cannot click elsewhere when a relative Short cannot be confirmed", async () => {
+  const errors = [],
+    done = [];
+  const client = makeClient(
+    async () =>
+      toolResponse(
+        JSON.stringify({ steps: [{ action: "click", x: 964, y: 609 }] }),
+        "tool_calls",
+      ),
+    errors,
+  );
+  client.navigateFeed = async () => undefined;
+  client.done = (t) => done.push(t);
+  await client.ask("включи ка следующий шортс");
+  assert.deepEqual(errors, []);
+  assert.match(done[0], /Ничего не отправлено/);
+});

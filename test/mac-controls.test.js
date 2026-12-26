@@ -59,6 +59,8 @@ function fixture(t, tick = 0.01, ownerPid = process.pid) {
       return kind === 3;
     },
     CFStringGetTypeID: () => "string",
+    CFURLGetTypeID: () => "value",
+    CFURLGetString: (url) => url.href,
     AXValueGetTypeID: () => "value",
     CFBooleanGetValue: (flag) => flag.valueOf(),
     CFStringCreateWithCString: (_, name) => retain(name),
@@ -299,4 +301,79 @@ test("macOS reads only boolean binary state on discrete controls and invalidates
   assert.equal(target(ax).control.selected, undefined);
   ax.button.AXValue = "private";
   assert.doesNotMatch(JSON.stringify(target(ax)), /private/);
+});
+
+test("macOS recognizes only a focused Shorts web area and returns no browsing URL", (t) => {
+  const ax = fixture(t);
+  const area = {
+    pid: ax.app.pid,
+    AXRole: "AXWebArea",
+    AXURL: "https://www.youtube.com/shorts/abcdefghijk?private=1",
+  };
+  ax.app.AXFocusedUIElement = {
+    pid: ax.app.pid,
+    AXRole: "AXGroup",
+    AXParent: area,
+  };
+  assert.deepEqual(ax.focusedShort(), { owner: ax.app.pid, id: "abcdefghijk" });
+  for (const role of [
+    "AXTextField",
+    "AXTextArea",
+    "AXSlider",
+    "AXMenu",
+    "AXDialog",
+  ]) {
+    ax.app.AXFocusedUIElement.AXRole = role;
+    assert.equal(ax.focusedShort(), null);
+  }
+  ax.app.AXFocusedUIElement = area;
+  area.AXURL = { kind: "url", href: area.AXURL };
+  assert.equal(ax.focusedShort().id, "abcdefghijk");
+  area.AXEditable = true;
+  assert.equal(ax.focusedShort(), null);
+  area.AXEditable = false;
+  area.AXURL = "https://youtube.com.example.org/shorts/abcdefghijk";
+  assert.equal(ax.focusedShort(), null);
+});
+
+test("macOS checks the actual hit link, never an ordinary video or the containing page", (t) => {
+  const ax = fixture(t);
+  const url = "https://www.youtube.com/shorts/abcdefghijk";
+  const link = ax.add({ AXRole: "AXLink", AXURL: url });
+  ax.overlay = ax.add({ AXRole: "AXImage", AXParent: link });
+  const check = () => ax.shortLink({ x: -620, y: 90 });
+  assert.equal(check().id, "abcdefghijk");
+  link.AXURL = "https://www.youtube.com/watch?v=abcdefghijk";
+  assert.equal(check(), null);
+  link.AXRole = "AXWebArea";
+  link.AXURL = url;
+  assert.equal(check(), null);
+  link.AXRole = "AXLink";
+  link.AXWindow = {};
+  assert.equal(check(), null);
+});
+
+test("projects a viewport pointer via the web area and checks the actual hit", (t) => {
+  const ax = fixture(t);
+  const area = ax.add({
+    AXRole: "AXWebArea",
+    AXPosition: { kind: 1, pair: [-700, 90] },
+    AXSize: { kind: 2, pair: [600, 400] },
+  });
+  const link = ax.add({
+    AXRole: "AXLink",
+    AXURL: "https://www.youtube.com/shorts/abcdefghijk",
+    AXParent: area,
+  });
+  ax.overlay = link;
+  const result = ax.shortLink({ viewport: true, x: 25, y: 75 });
+  assert.deepEqual(result, {
+    owner: ax.app.pid,
+    id: "abcdefghijk",
+    x: -550,
+    y: 390,
+  });
+  assert.deepEqual(ax.hits.at(-1), [-550, 390]);
+  link.AXParent = undefined;
+  assert.equal(ax.shortLink({ viewport: true, x: 25, y: 75 }), null);
 });

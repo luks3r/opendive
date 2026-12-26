@@ -17,11 +17,155 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="companion.css" />
     <link rel="stylesheet" href="notes.css" />
+    <link rel="stylesheet" href="dialog.css" />
     <link rel="stylesheet" href="practice.css" />
     <link rel="stylesheet" href="settings-nav.css" />
   </head>
   <body>
     <main>
+      <section id="dialogHead">
+        <div id="dialogBrand">
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <defs>
+              <linearGradient id="waveInk">
+                <stop stop-color="#ffac46" />
+                <stop offset=".48" stop-color="#ff713c" />
+                <stop offset="1" stop-color="#f33c68" />
+              </linearGradient>
+            </defs>
+            <use href="#dialogLogo" /></svg
+          ><strong>OpenDive</strong><span></span>
+        </div>
+        <button
+          id="dialogClear"
+          title="Clear visible messages"
+          aria-label="Clear visible messages"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7" />
+          </svg>
+        </button>
+        <button
+          id="dialogExpand"
+          aria-expanded="false"
+          aria-controls="dialogMessages"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+          </svg>
+        </button>
+        <button id="dialogGear" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 7h7m4 0h7M3 17h3m4 0h11" />
+            <circle cx="12" cy="7" r="2" />
+            <circle cx="8" cy="17" r="2" />
+          </svg>
+        </button>
+        <button id="dialogFold" title="Minimize bar" aria-label="Minimize bar">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16" /></svg>
+        </button>
+      </section>
+      <section id="chatBar" hidden aria-label="Chat history">
+        <div id="profileActions">
+          <label for="profileSelect">Profile</label>
+          <select id="profileSelect"></select>
+          <button type="button" id="profileEdit">Edit</button>
+          <button
+            type="button"
+            id="profileNew"
+            aria-label="Create profile"
+            title="Create profile"
+          >
+            ＋
+          </button>
+        </div>
+        <div id="chatActions">
+          <select id="chatSelect" aria-label="Current chat"></select>
+          <button type="button" id="chatNew">＋ New chat</button>
+          <button type="button" id="chatDelete">Delete</button>
+        </div>
+        <div id="chatConfirm" hidden>
+          <span id="chatQuestion"></span>
+          <button type="button" id="chatCancel">Cancel</button>
+          <button type="button" id="chatYes"></button>
+        </div>
+        <small id="chatHint" role="status"></small>
+      </section>
+      <dialog id="profileEditor" aria-labelledby="profileHeading">
+        <form id="profileForm">
+          <h2 id="profileHeading"></h2>
+          <label for="profileName">Display name</label>
+          <input
+            id="profileName"
+            required
+            maxlength="32"
+            autocomplete="off"
+            placeholder="For example, Film critic"
+          />
+          <div id="profileRhythm">
+            <div>
+              <label for="profileInitiative">Who leads the conversation?</label>
+              <select id="profileInitiative">
+                <option value="auto">It depends</option>
+                <option value="follow">Me</option>
+                <option value="lead">Mimi · May interrupt</option>
+              </select>
+            </div>
+            <div>
+              <label for="profilePace">Reply style</label>
+              <select id="profilePace">
+                <option value="auto">It depends</option>
+                <option value="quick">Short replies</option>
+                <option value="measured">Detailed replies</option>
+              </select>
+            </div>
+          </div>
+          <label for="profileStyle">Name, personality and speaking style</label>
+          <textarea
+            id="profileStyle"
+            rows="5"
+            maxlength="2000"
+            placeholder="For example, “Your name is Vera. Be direct and witty.”"
+          ></textarea>
+          <p>Choose whether to allow comments when starting voice.</p>
+          <p id="profileError" role="alert" hidden></p>
+          <div id="profileButtons">
+            <button type="button" id="profileReset">Reset</button>
+            <button type="button" id="profileDelete">Delete</button>
+            <button type="button" id="profileCancel">Cancel</button>
+            <button type="submit" id="profileSave">Save</button>
+          </div>
+          <div id="profileWarning" hidden>
+            <p>Delete this profile and all its chats? This cannot be undone.</p>
+            <button type="button" id="profileKeep">Keep</button>
+            <button type="button" id="profileRemove">Delete with chats</button>
+          </div>
+        </form>
+      </dialog>
+      <section id="dialogStage">
+        <div id="dialogScroll" tabindex="0" aria-label="Conversation">
+          <div id="dialogIntro">
+            <svg id="dialogWave" viewBox="0 0 360 112" aria-hidden="true">
+              <path stroke="url(#waveInk)" />
+            </svg>
+            <h1></h1>
+            <p></p>
+            <button id="dialogConnect">Connect a model <span>↗</span></button>
+          </div>
+          <div id="dialogMessages" role="log" aria-label="Messages"></div>
+        </div>
+        <button id="dialogLatest" hidden>↓ Latest messages</button>
+      </section>
+      <div id="dialogFoot" data-i18n-skip>
+        <i></i><span role="status"></span><small></small>
+      </div>
+      <button
+        id="dialogGrip"
+        title="Drag to resize. Double-click to reset."
+        aria-label="Resize with arrow keys. Press Enter to reset."
+      >
+        <svg viewBox="0 0 16 16"><path d="M4 13l9-9m-4 9 4-4" /></svg>
+      </button>
       <form id="command">
         <div id="sun" title="Drag to move OpenDive">
           <svg viewBox="0 0 128 128" role="img" aria-label="OpenDive">
@@ -33,6 +177,7 @@
               </linearGradient>
             </defs>
             <path
+              id="dialogLogo"
               d="M16 62a48 48 0 0 1 96 0H16Z M16.4 69H111.6Q111 75 108.5 81H19.5Q17 75 16.4 69Z M23 88H105Q101 94 96 98H32Q27 94 23 88Z M42 105H86Q64 116 42 105Z"
             />
           </svg>
@@ -304,6 +449,119 @@
             </button>
           </div>
         </section>
+        <section id="paneMimi" hidden>
+          <label for="liveExecutor">Voice session observer</label>
+          <select id="liveExecutor" aria-describedby="cpmHint">
+            <option value="MiniCPM">MiniCPM-o 4.5 · SSH + main model</option>
+            <option value="Off">Off</option>
+          </select>
+          <div id="cpmHostField" hidden>
+            <label for="cpmHost">SSH host alias</label>
+            <input
+              id="cpmHost"
+              type="text"
+              maxlength="253"
+              spellcheck="false"
+              autocomplete="off"
+              aria-describedby="cpmHint"
+            />
+          </div>
+          <p id="cpmHint">
+            MiniCPM streams your screen, app audio and microphone to the
+            selected server over SSH. Muting stops only the microphone. Changes
+            apply next session.
+          </p>
+          <details id="cpmPrivacy">
+            <summary>Privacy and session memory</summary>
+            <p>
+              GigaAM runs on this Mac. The main model receives text, selected
+              screenshots and observations. Up to 120 seconds of frames and app
+              audio stay in RAM until you switch windows or stop.
+            </p>
+          </details>
+          <div class="historySettings">
+            <h3>Chat history</h3>
+            <div class="historyFields">
+              <div>
+                <label for="chatStored">Messages per chat</label>
+                <input
+                  id="chatStored"
+                  type="number"
+                  min="2"
+                  step="1"
+                  aria-describedby="chatLimitHint chatTrimHint"
+                />
+              </div>
+              <div>
+                <label for="chatUnit">Context unit</label>
+                <select id="chatUnit">
+                  <option value="chars">Characters</option>
+                  <option value="tokens">Tokens (estimate)</option>
+                  <option value="messages">Messages</option>
+                </select>
+              </div>
+              <div>
+                <label id="chatContextLabel" for="chatContext"
+                  >Context limit</label
+                >
+                <input
+                  id="chatContext"
+                  type="number"
+                  min="0"
+                  step="1"
+                  aria-describedby="chatLimitHint"
+                />
+              </div>
+            </div>
+            <p id="chatLimitHint"></p>
+            <p id="chatTrimHint" role="status" hidden>
+              Lowering storage removes older messages on the next save in each
+              chat.
+            </p>
+          </div>
+          <details>
+            <summary>System instructions</summary>
+            <label for="mimiRole">Model</label>
+            <select id="mimiRole">
+              <option value="planner">Main model</option>
+              <option value="observer">Screen and audio observer</option>
+            </select>
+            <p id="mimiRoleHint"></p>
+            <label for="mimiText">System prompt</label>
+            <textarea
+              id="mimiText"
+              rows="4"
+              dir="auto"
+              aria-describedby="mimiRoleHint mimiSaveHint"
+            ></textarea>
+            <button type="button" id="mimiReset">Restore default</button>
+            <p id="mimiSaveHint">
+              Save to apply next session. Leave blank to reset.
+            </p>
+          </details>
+          <details>
+            <summary>Recent commands</summary>
+            <div id="recentRoutes" data-i18n-skip></div>
+          </details>
+          <details>
+            <summary>Diagnostics</summary>
+            <label class="row" for="debugTurns"
+              >Detailed debug log<input
+                type="checkbox"
+                id="debugTurns"
+                aria-describedby="debugTurnsHint"
+            /></label>
+            <p id="debugTurnsHint">
+              May contain private text, prompts, replies, settings and
+              coordinates. No images or audio. Up to 10 MB.
+            </p>
+            <button type="button" id="showDebug">Show debug log</button>
+            <p id="mimiLogHint">
+              Timing logs contain no command text, audio or images.
+            </p>
+            <button type="button" id="showTimings">Show log in Finder</button>
+          </details>
+        </section>
         <section id="connectionPage">
           <button type="button" id="tryPractice">Try an offline demo</button>
           <div class="row providerHeading">
@@ -318,6 +576,7 @@
             <option value="openrouter">OpenRouter API</option>
             <option value="trustedrouter">TrustedRouter API</option>
             <option value="vercel">Vercel AI Gateway</option>
+            <option value="nanogpt">NanoGPT</option>
             <option value="deepseek">DeepSeek API</option>
             <option value="custom">OpenAI-compatible API</option>
             <optgroup label="On this computer">
@@ -351,6 +610,19 @@
               placeholder="https://gateway.example.com/v1"
             />
             <p id="baseHint" role="status"></p>
+          </div>
+          <div id="nanoPanel" hidden>
+            <div class="row">
+              <button type="button" id="nanoLogin">
+                Sign in with NanoGPT ↗
+              </button>
+              <button type="button" id="nanoUsage">Check limits</button>
+              <span id="nanoStatus" role="status"></span>
+            </div>
+            <p>
+              To avoid balance charges, select Subscription only in your NanoGPT
+              key settings.
+            </p>
           </div>
           <div id="api" hidden>
             <div class="row">
@@ -626,6 +898,20 @@
                 or Chromium and accept the browser’s debugging prompt. Page data
                 goes to your model. Use only on a trusted computer.
               </p>
+              <div id="phiOptions" hidden>
+                <label class="row" for="phiBrowser"
+                  >Use visible Phi Browser<input
+                    type="checkbox"
+                    id="phiBrowser"
+                    aria-describedby="phiHint"
+                /></label>
+                <p id="phiHint">
+                  Phi CLI reads the selected tab and sends page data to your
+                  model. Keep one regular Phi window open. Approve access in Phi
+                  yourself.
+                </p>
+                <p id="phiMissing">Install Phi CLI and restart OpenDive.</p>
+              </div>
               <p id="debugNotice" hidden>
                 Remote debugging exposes open pages, cookies and storage to
                 local processes. It can stay on after disconnecting. Turn it off
@@ -673,6 +959,7 @@
             <select id="uiLanguage">
               <option value="auto">System default</option>
               <option value="en">English</option>
+              <option value="ru">Русский</option>
               <option value="zh-Hans">简体中文</option>
               <option value="zh-Hant">繁體中文</option>
               <option value="ko">한국어</option>
@@ -732,6 +1019,17 @@
           <label class="row" for="showCursor"
             >Show agent cursor<input type="checkbox" id="showCursor"
           /></label>
+          <div id="independentOptions" hidden>
+            <label class="row" for="independentPointer"
+              >Separate Mimi cursor<input
+                type="checkbox"
+                id="independentPointer"
+            /></label>
+            <p>
+              Send clicks and drags directly to the active window. Mimi stops if
+              the window rejects them.
+            </p>
+          </div>
           <div id="cursorOptions">
             <label class="row" for="cuaTheme"
               >Cursor theme<select id="cuaTheme">
@@ -864,6 +1162,7 @@
     <script src="model-mode.js"></script>
     <script src="live-video.js"></script>
     <script src="bar.js"></script>
+    <script src="dialog.js"></script>
     <script src="activity.js"></script>
     <script src="companion.js"></script>
     <script src="notes.js"></script>

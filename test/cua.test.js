@@ -631,3 +631,109 @@ test("Windows keyboard delivery always uses the observed window and never retrie
     assert.deepEqual(calls, [tool]);
   }
 });
+
+test("Retina desktop input uses backing pixels once, at the exact AX point", async () => {
+  const signal = new AbortController().signal;
+  const tools = new Map([
+    [
+      "drag",
+      {
+        inputSchema: {
+          properties: { scope: {}, from_x: {}, from_y: {}, to_x: {}, to_y: {} },
+        },
+      },
+    ],
+  ]);
+  const bounds = { width: 1512, height: 982, x: 0, y: 0, scaleFactor: 2 };
+  for (const reported of [1, 2]) {
+    const driver = {
+      connect: async () => tools,
+      cursor: async () => {},
+      call: async (name, args) =>
+        name === "get_screen_size"
+          ? { width: 1512 * reported, height: 982 * reported }
+          : args,
+    };
+    for (const action of [
+      "move",
+      "click",
+      "double_click",
+      "right_click",
+      "scroll",
+      "drag",
+    ]) {
+      const args = await nativeStep(
+        driver,
+        { action, x: 725, y: 620, toX: 1000, toY: 0, dy: 240 },
+        null,
+        bounds,
+        signal,
+        (_, point) =>
+          assert.deepEqual(point, {
+            x: 2192,
+            y: 1218,
+            width: 3024,
+            height: 1964,
+          }),
+      );
+      assert.equal(args.x ?? args.from_x, 2192);
+      assert.equal(args.y ?? args.from_y, 1218);
+      if (action === "drag")
+        assert.deepEqual([args.to_x, args.to_y], [3022, 0]);
+    }
+  }
+});
+
+test("independent clicks, scroll and drag use window-local points only, even on Retina", async () => {
+  const { windowStep } = require("../app/cua-actions");
+  const target = { pid: 42, window_id: 12 },
+    signal = new AbortController().signal;
+  const bounds = { x: 0, y: 0, width: 1500, height: 1000, scaleFactor: 2 };
+  const box = { x: 250, y: 100, width: 900, height: 800 };
+  const sent = [];
+  const win = {
+    ...target,
+    bounds: box,
+    is_on_screen: true,
+    on_current_space: true,
+  };
+  const driver = {
+    call: async (name, args) => {
+      if (name === "get_window_state")
+        return {
+          ...target,
+          window_bounds: box,
+          screenshot_frame_valid: true,
+          coordinate_frame: "window",
+        };
+      if (name === "list_windows") return { windows: [win] };
+      sent.push([name, args]);
+      if (name === "scroll") throw Error("refused");
+    },
+  };
+  const run = (step) =>
+    windowStep(driver, step, bounds, target, signal, async (background) =>
+      assert.equal(background, true),
+    );
+  const step = { action: "click", x: 500, y: 500 };
+  await run(step);
+  assert.deepEqual(sent[0], [
+    "click",
+    {
+      x: 500,
+      y: 400,
+      target: { kind: "window", ...target },
+      coordinate_space: { width: 900, height: 800 },
+      delivery_mode: "background",
+    },
+  ]);
+  await run({ ...step, action: "drag", toX: 600, toY: 300 });
+  assert.equal(sent[1][1].to_x, 650);
+  assert.equal(sent[1][1].to_y, 200);
+  await assert.rejects(run({ ...step, action: "scroll", dy: 400 }), /refused/);
+  await assert.rejects(run({ ...step, x: 10 }), /outside/);
+  win.bounds = { ...box, x: 280 };
+  await assert.rejects(run(step), /moved/);
+  assert.equal(sent.length, 3);
+  assert(sent.every(([, a]) => a.delivery_mode === "background" && !a.scope));
+});

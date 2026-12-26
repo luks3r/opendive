@@ -338,6 +338,24 @@ function sameUncertainInput(a, b) {
   }
   return !!a.args?.name && a.args.name === b.args?.name;
 }
+// A fresh screenshot, a tool read or slightly different coordinates do not
+// prove that a click worked. Only a verified input restores progress.
+function stalledClicks(steps) {
+  let count = 0;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const { action, state } = steps[i];
+    if (observationTool(action) || action === "wait" || action === "move")
+      continue;
+    if (
+      state === "Verified" ||
+      (action === "scroll" && state === "Sent" && steps[i].observedChange)
+    )
+      break;
+    if (state === "Unconfirmed" && action.endsWith("click") && ++count >= 2)
+      return true;
+  }
+  return false;
+}
 class Recovery {
   // Keep dispatch arguments out of History. Only a deliberate continuation
   // or revision needs replay protection across a task boundary.
@@ -456,6 +474,7 @@ async function sameForeground(active, expected, signal, sleep = delay) {
   return false;
 }
 module.exports = {
+  stalledClicks,
   observationTool,
   beforeInput,
   Journal,

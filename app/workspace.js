@@ -1,9 +1,10 @@
 // Window choices never leave the main process except for the local picker.
 // The user can work in a different foreground app during a bound task.
 const { parseTool, reviewGuidance } = require("./cua-actions");
+const { windowTools: actions } = require("./driver-tools");
 const exact = (a, b) =>
   a.pid === b.pid && a.window_id === b.window_id && a.app_name === b.app_name;
-const actions = ["get_window_state", "verify_state", "run_steps"];
+
 function choices(data, display) {
   return (data.windows || [])
     .filter(

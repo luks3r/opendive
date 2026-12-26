@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const overlayDisplay = require("../app/overlay-display");
 
-function fixture(t) {
+function fixture(t, mouse, useLeft = false) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const bar = new EventEmitter();
   const primary = { id: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } };
@@ -32,8 +32,11 @@ function fixture(t) {
   const display = overlayDisplay({
     overlay,
     bar,
-    screen: { getDisplayMatching: (b) => (b.x < 0 ? left : primary) },
-    shared: () => primary,
+    screen: {
+      getCursorScreenPoint: () => mouse,
+      getDisplayMatching: (b) => (b.x < 0 ? left : primary),
+    },
+    shared: () => (useLeft ? left : primary),
     allowCaption: () => !bar.blocked,
   });
   return { bar, overlay, messages, ...display };
@@ -114,4 +117,47 @@ test("a hidden bar, rejected reply, disabled captions or Stop discards pending t
   t.mock.timers.tick(30000);
   assert.deepEqual(messages.at(-1), ["clear"]);
   assert(!overlay.isVisible());
+});
+
+test("Mimi cursor stays on its own screen and expires independently of captions and guides", (t) => {
+  const { point, caption, mark, messages, overlay, bar, hidePointer, clear } =
+    fixture(t);
+  point({ action: "move", x: 500, y: 500 }, { showCursor: false });
+  assert.equal(overlay.isVisible(), false);
+  mark({ action: "box" });
+  t.mock.timers.tick(5000);
+  point({ action: "move", x: 250, y: 500 }, {});
+  const [, cursor] = messages.at(-1);
+  assert.equal(cursor.action, "pointer");
+  assert.deepEqual([cursor.x, cursor.y], [200, 300]);
+  bar.bounds.x = -1000;
+  caption("Elsewhere");
+  assert.equal(overlay.getBounds().x, 0);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(messages.at(-1), ["clear", "marks"]);
+  point({ action: "click", x: 1000, y: 1000 }, {});
+  assert.equal(messages.at(-1)[1].x, 799);
+  t.mock.timers.tick(3999);
+  assert(overlay.isVisible());
+  t.mock.timers.tick(1);
+  assert.deepEqual(messages.at(-1), ["clear", "pointer"]);
+  assert(!overlay.isVisible());
+  bar.bounds.x = 100;
+  caption("Here");
+  point({ action: "move", x: 1, y: 2 }, {});
+  hidePointer();
+  assert(overlay.isVisible());
+  clear();
+  assert(!overlay.isVisible());
+});
+
+test("cursor context separates global DIP coordinates and the expiring agent pointer", (t) => {
+  const mouse = { x: -640, y: -120 };
+  const f = fixture(t, mouse, true);
+  f.point({ action: "move", x: 200, y: 900 }, {});
+  assert.deepEqual(f.pointers(), { user: [500, 250], mimi: [200, 900] });
+  mouse.x = 0;
+  assert.deepEqual(f.pointers(), { user: null, mimi: [200, 900] });
+  t.mock.timers.tick(4000);
+  assert.equal(f.pointers().mimi, null);
 });

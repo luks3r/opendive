@@ -5,13 +5,15 @@ const path = require("node:path");
 const { createAgent } = require("../app/agent");
 const { Cua } = require("../app/cua");
 const { guide } = require("../app/cua-actions");
-const { defaults, readKey } = require("../app/providers");
+const { defaults, readKey, credentials } = require("../app/providers");
 
 async function scenario(provider, key, model = defaults[provider]) {
   if (!Object.hasOwn(defaults, provider) || provider === "minicpm")
     throw Error("Choose a provider with typed tool support.");
   if (!key && !["chatgpt", "studio", "ollama"].includes(provider))
     throw Error("Configure the provider API key in the environment.");
+  if (provider === "custom" && !model)
+    throw Error("Specify a custom model ID.");
   const fixture = (color) =>
     "data:image/jpeg;base64," +
     fs
@@ -37,6 +39,7 @@ async function scenario(provider, key, model = defaults[provider]) {
       provider,
       preferences: guide,
       baseUrl: process.env.OPENDIVE_CUSTOM_BASE_URL,
+      streamReplies: provider === "custom",
       frame: async () => {
         if (calls === 1) observed = true;
         return frames[Number(calls > 0)];
@@ -109,7 +112,8 @@ async function scenario(provider, key, model = defaults[provider]) {
 }
 if (require.main === module) {
   const [, , provider, model] = process.argv;
-  scenario(provider, readKey(provider, {}, null), model)
+  const config = { customBaseUrl: credentials({}).custom.envBaseUrl };
+  scenario(provider, readKey(provider, config, null), model)
     .then(console.log)
     .catch((e) => {
       console.error(e.message);

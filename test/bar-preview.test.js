@@ -129,7 +129,7 @@ function loadBar(options = {}) {
         getDisplayMedia: options.getDisplayMedia || (async () => stream),
       },
     },
-    modelMode: require("../app/model-mode").modelMode,
+    ...require("../app/model-mode"),
     ReplyAudio: require("../app/speaker"),
     AudioContext,
     AudioWorkletNode,

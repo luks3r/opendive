@@ -30,7 +30,12 @@ function uncertainResult(task) {
     return "Drag sent. Check its effect before repeating it.";
   if (task?.uncertainInput)
     return "A previously blocked input may have been sent. Inspect the result without repeating it.";
-  if (task?.interruptedInput)
+  if (
+    task?.interruptedInput ||
+    task?.steps?.some(
+      (s) => s.action?.endsWith("click") && s.state === "Unconfirmed",
+    )
+  )
     return "The effect of the input could not be confirmed. Check the result before repeating it.";
   if (task?.needsVerification)
     return "The target changed. Check the requested result before continuing. Avoid repeating any action already sent.";

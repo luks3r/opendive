@@ -23,6 +23,64 @@
         position: absolute;
         box-sizing: border-box;
       }
+      .mimi-pointer {
+        --tone: #ec5126;
+        top: 0;
+        left: 0;
+        z-index: 20;
+        pointer-events: none;
+        transition: transform 120ms cubic-bezier(0.2, 0.8, 0.25, 1);
+        filter: drop-shadow(0 2px 3px #20152a66);
+      }
+      .mimi-pointer.cool {
+        --tone: #5e50db;
+      }
+      .mimi-pointer svg {
+        position: absolute;
+        left: -3px;
+        top: -3px;
+        width: 32px;
+        height: 36px;
+        transform-origin: 3px 3px;
+        fill: var(--tone);
+        stroke: white;
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+      .mimi-pointer b {
+        position: absolute;
+        top: 21px;
+        left: 16px;
+        color: white;
+        background: #241e31;
+        border: 1px solid #ffffffcf;
+        padding: 2px 8px 3px;
+        font:
+          600 12px/16px -apple-system,
+          sans-serif;
+        border-radius: 5px 12px 12px 12px;
+      }
+      .mimi-pointer.left b {
+        left: auto;
+        right: 18px;
+      }
+      .mimi-pointer.above b {
+        top: -44px;
+      }
+      .mimi-pointer.left svg {
+        scale: -1 1;
+      }
+      .mimi-pointer.above svg {
+        scale: 1 -1;
+      }
+      .mimi-pointer.left.above svg {
+        scale: -1 -1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mimi-pointer {
+          transition: none;
+        }
+      }
       .box {
         border: 3px solid #eb4828;
         border-radius: 12px;

@@ -1,6 +1,11 @@
 // Adapt the installed MCP catalog to providers' function declarations.
 // Cua owns the action schemas, selectors, preconditions and execution.
 const { tool, validate, modelSteps, planFeedback } = require("./commands");
+const windowTools = Object.freeze([
+  "get_window_state",
+  "verify_state",
+  "run_steps",
+]);
 const tokenTools = [
   "click",
   "right_click",
@@ -90,7 +95,7 @@ function definitions(
   if (autoBrowser === true && !bound && tabTools.has("browser_click"))
     result.push(...require("./browser").definitions(tabTools, live, true));
   for (const [name, [description, keys]] of Object.entries(direct)) {
-    if (bound && !require("./workspace").actions.includes(name)) continue;
+    if (bound && !windowTools.includes(name)) continue;
     const schema = tools?.get(name)?.inputSchema;
     if (!schema?.properties) continue;
     const token = tokenTools.includes(name);
@@ -215,6 +220,7 @@ function catalog(
   budget = 1500,
   bound = false,
   autoBrowser = false,
+  phiBrowser = false,
 ) {
   if (!cua.available) return Promise.resolve(bound ? [] : [tool]);
   // A cold or unavailable driver shouldn't hold up the voice connection.
@@ -227,9 +233,17 @@ function catalog(
       ? cua.browserTools().catch(() => new Map())
       : undefined;
   const ready = Promise.all([cua.discovery ?? connection, tabs])
-    .then(([tools, tabTools]) =>
-      definitions(tools, live, bound, autoBrowser, tabTools),
-    )
+    .then(([tools, tabTools]) => {
+      const list = definitions(tools, live, bound, autoBrowser, tabTools);
+      if (
+        phiBrowser === true &&
+        autoBrowser === true &&
+        !bound &&
+        list.some((t) => t.name === "get_browser_state")
+      )
+        list.push(require("./browser").phiTab);
+      return list;
+    })
     .catch(() => (bound ? [] : [tool]))
     .then((tools) => (latest = tools));
   if (bound) return ready;
@@ -286,6 +300,7 @@ function plan(tools, name, args, defer) {
   }
 }
 module.exports = {
+  windowTools,
   tokenTools,
   tokenFields,
   editGuidance,

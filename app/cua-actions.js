@@ -1,3 +1,4 @@
+const { parseTool } = require("./commands");
 const { normalize, resolveApp, suggestApp } = require("./cua");
 const { beforeInput, observationTool } = require("./tasks");
 const { tokenTools, tokenFields, editGuidance } = require("./driver-tools");
@@ -45,29 +46,6 @@ function guideFor(mode, native = true) {
   );
 }
 const guide = guideFor();
-function parseTool(text) {
-  let req;
-  try {
-    req = JSON.parse(text);
-  } catch {
-    throw Object.assign(Error("Invalid Cua request"), {
-      code: "INVALID_CUA_REQUEST",
-    });
-  }
-  if (
-    !req ||
-    typeof req.tool !== "string" ||
-    !/^\w+$/.test(req.tool) ||
-    (req.arguments !== undefined &&
-      (!req.arguments ||
-        typeof req.arguments !== "object" ||
-        Array.isArray(req.arguments)))
-  )
-    throw Object.assign(Error("Invalid Cua arguments"), {
-      code: "INVALID_CUA_REQUEST",
-    });
-  return req;
-}
 // Exact read requests do not depend on the foreground pointer.
 function readOnlyTool(step) {
   if (step?.action !== "cua") return false;
@@ -260,6 +238,114 @@ async function buttonInput(cua, step, item, signal) {
     },
   ];
 }
+// Background pixel actions require a capture in this exact Cua session.
+// Use the window's logical grid; Cua applies its capture scale (including
+// downsampling). Never retry a refused window action with desktop scope.
+async function windowStep(cua, step, bounds, target, signal, check) {
+  const { pid, window_id } = target;
+  const center = step.action === "scroll" && step.x == null && step.y == null;
+  if (!pid || !window_id || (!center && (step.x == null || step.y == null)))
+    throw beforeInput(
+      "Independent input requires a window and an explicit position.",
+      "window",
+    );
+  const state = await cua.call(
+    "get_window_state",
+    {
+      pid,
+      window_id,
+      include_screenshot: true,
+      include_accessibility_tree: false,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  const box = state?.window_bounds;
+  if (
+    state?.pid !== pid ||
+    state.window_id !== window_id ||
+    state.screenshot_frame_valid !== true ||
+    state.coordinate_frame !== "window" ||
+    !box ||
+    ![box.x, box.y, box.width, box.height].every(Number.isFinite) ||
+    box.width <= 0 ||
+    box.height <= 0
+  )
+    throw beforeInput(
+      "Unable to confirm the window coordinate frame.",
+      "window",
+    );
+  // A local page-scroll shortcut has no pointer target. Use the center
+  // of the visible window intersection without borrowing the user's mouse.
+  function middle(axis, extent) {
+    const start = box[axis] - bounds[axis];
+    const left = Math.max(0, start),
+      right = Math.min(bounds[extent], start + box[extent]);
+    if (right <= left)
+      throw beforeInput("Window outside the display.", "window");
+    return Math.floor((left + right) / 2) / bounds[extent];
+  }
+  const position = center
+    ? { x: middle("x", "width"), y: middle("y", "height") }
+    : {
+        x: Math.min(step.x / 1000, 0.999999),
+        y: Math.min(step.y / 1000, 0.999999),
+      };
+  const [name, args] = makeInput(step, position, bounds);
+  const local = (x, y) => {
+    const point = { x: x + bounds.x - box.x, y: y + bounds.y - box.y };
+    if (!(
+      point.x >= 0 &&
+      point.x < box.width &&
+      point.y >= 0 &&
+      point.y < box.height
+    ))
+      throw beforeInput("The point is outside the active window.", "window");
+    return point;
+  };
+  if (name === "drag") {
+    const from = local(args.from_x, args.from_y),
+      to = local(args.to_x, args.to_y);
+    Object.assign(args, {
+      from_x: from.x,
+      from_y: from.y,
+      to_x: to.x,
+      to_y: to.y,
+    });
+  } else Object.assign(args, local(args.x, args.y));
+  delete args.scope;
+  args.target = { kind: "window", pid, window_id };
+  args.coordinate_space = { width: box.width, height: box.height };
+  args.delivery_mode = "background";
+  const { windows } = await cua.call(
+    "list_windows",
+    { on_screen_only: true },
+    signal,
+  );
+  signal.throwIfAborted();
+  const current = windows.find(
+    (w) => w.pid === pid && w.window_id === window_id,
+  );
+  if (
+    !current?.is_on_screen ||
+    !current.on_current_space ||
+    current.minimized ||
+    ["x", "y", "width", "height"].some(
+      (key) => current.bounds?.[key] !== box[key],
+    )
+  )
+    throw beforeInput("Window moved before input.", "window");
+  await check(true, {
+    x: args.x ?? args.from_x,
+    y: args.y ?? args.from_y,
+    ...args.coordinate_space,
+    window_id,
+    screenX: position.x * 1000,
+    screenY: position.y * 1000,
+  });
+  signal.throwIfAborted();
+  return cua.call(name, args, signal);
+}
 async function nativeStep(
   cua,
   step,
@@ -283,7 +369,7 @@ async function nativeStep(
   const button = await buttonInput(cua, step, item, signal);
   // Preserve the fresh element token and tree revision on a foreground tap.
   if (button && foreground) button[1].delivery_mode = "foreground";
-  const size =
+  let size =
     button || ["type", "press"].includes(step.action)
       ? null
       : await cua.call("get_screen_size", {}, signal);
@@ -293,6 +379,20 @@ async function nativeStep(
       2 * Math.max(size.width, size.height)
   )
     throw Error("Paused · The display changed. Check the primary screen.");
+  // macOS get_screen_size reports Quartz points, but Cua desktop input
+  // takes get_desktop_state backing pixels. Keep AX and guards in points.
+  if (size && bounds.scaleFactor != null) {
+    const pixels = {
+      width: Math.round(bounds.width * bounds.scaleFactor),
+      height: Math.round(bounds.height * bounds.scaleFactor),
+    };
+    if (
+      (size.width !== bounds.width || size.height !== bounds.height) &&
+      (size.width !== pixels.width || size.height !== pixels.height)
+    )
+      throw Error("Paused · The display changed. Check the primary screen.");
+    size = pixels;
+  }
   const pos = !size
     ? null
     : step.x == null
@@ -304,7 +404,13 @@ async function nativeStep(
           x: Math.min(0.999999, step.x / 1000),
           y: Math.min(0.999999, step.y / 1000),
         };
-  const [name, args] = button || makeInput(step, pos, size);
+  const [name, args] =
+    button || makeInput(step, pos, bounds?.scaleFactor != null ? bounds : size);
+  // Round to the exact logical point that passed hit testing first.
+  if (size && bounds.scaleFactor != null) {
+    for (const key of ["x", "y", "from_x", "from_y", "to_x", "to_y"])
+      if (key in args) args[key] = Math.round(args[key] * bounds.scaleFactor);
+  }
   if (keyboardTarget && ["press", "type"].includes(step.action)) {
     const schema = tools.get(name)?.inputSchema?.properties;
     if (!schema?.target || !schema.delivery_mode?.enum?.includes("foreground"))
@@ -319,7 +425,17 @@ async function nativeStep(
     };
     args.delivery_mode = "foreground";
   }
-  await check(Boolean(button) && !foreground);
+  await check(
+    Boolean(button) && !foreground,
+    size
+      ? {
+          x: args.x ?? args.from_x,
+          y: args.y ?? args.from_y,
+          width: size.width,
+          height: size.height,
+        }
+      : undefined,
+  );
   signal?.throwIfAborted();
   if (step.action === "scroll" && !step.dy) return;
   try {
@@ -623,7 +739,46 @@ function batchOptions(args, tools, foreground) {
   args.delivery_mode = foreground ? "foreground" : "background";
   args.observe = { include_screenshot: false, max_elements: 80, since: null };
 }
+function browserPlanError(message) {
+  return Object.assign(Error("Nothing sent. " + message), {
+    code: "INVALID_BATCH_TARGET",
+  });
+}
 function browserOptions(name, args, browser) {
+  if (name === "phi_tab") {
+    if (
+      !browser?.access?.phi ||
+      Object.keys(args).some(
+        (k) => !Object.hasOwn(web.phiTab.parameters.properties, k),
+      ) ||
+      !args.target_id ||
+      !args.tab_id
+    )
+      throw browserPlanError(
+        "Bind the intended Phi window with get_browser_state first. Use only its returned target_id and tab_id with phi_tab.",
+      );
+    if ("ref" in args) {
+      if (
+        args.action !== "open" ||
+        "url" in args ||
+        typeof args.ref !== "string"
+      )
+        throw browserPlanError("Open with either ref or url.");
+      const url = browser.access.phi.linkFor(args);
+      if (!url)
+        throw browserPlanError(
+          "Read a fresh public HTTPS link ref from the selected tab.",
+        );
+      // Review and dispatch the same exact destination.
+      args.url = url;
+      delete args.ref;
+    }
+    if (args.action === "back" && args.url === undefined) return;
+    if (args.action !== "open") throw Error("Use open or back.");
+    if (!require("./websites").publicPage(args.url))
+      throw Error("Use a public HTTPS URL.");
+    return;
+  }
   if (browser && Object.hasOwn(web.fields, name)) {
     const allowed = [
       ...web.fields[name],
@@ -632,22 +787,18 @@ function browserOptions(name, args, browser) {
       ...(name === "get_browser_state" ? ["pid", "window_id"] : []),
     ];
     if (Object.keys(args).some((k) => !allowed.includes(k)))
-      throw Error("Use only the declared browser arguments.");
+      throw browserPlanError(
+        "Use only the declared browser arguments. For visible windows call get_browser_state with {}.",
+      );
   }
   const hasId = (k) => typeof args[k] === "string" && !!args[k].trim();
   const tab = hasId("target_id") && hasId("tab_id");
-  const bound = [args.pid, args.window_id].every(
-    (n) => Number.isSafeInteger(n) && n > 0,
-  );
   if (name === "get_browser_state") {
-    if (
-      (!tab && !bound) ||
-      (tab && ("pid" in args || "window_id" in args)) ||
-      (bound && ("target_id" in args || "tab_id" in args))
-    )
-      throw Error("Bind one browser window or read one exact tab.");
+    const mode = web.readTarget(args);
+    if (mode === "discover" && !browser?.access?.discover)
+      throw browserPlanError("Use an exact browser window or bound tab.");
     args.include_screenshot = false;
-    if (tab) args.snapshot_format = "semantic_v2";
+    if (mode === "tab") args.snapshot_format = "semantic_v2";
     return;
   }
   if (web.files(name) || name === "browser_motion_policy") {
@@ -666,7 +817,10 @@ function browserOptions(name, args, browser) {
     ].includes(name)
   )
     return;
-  if (!tab) throw Error("Read the bound tab first.");
+  if (!tab)
+    throw browserPlanError(
+      "Bind the intended browser with get_browser_state using pid and window_id, then supply both returned target_id and tab_id.",
+    );
   if (name === "browser_dialog") {
     if (!browser) throw Error("Select a browser tab first.");
     if (args.action !== "inspect" && !hasId("dialog_id"))
@@ -676,20 +830,7 @@ function browserOptions(name, args, browser) {
     return;
   }
   if (name === "browser_navigate") {
-    let url;
-    if (browser && typeof args.url === "string" && args.url.length <= 2048) {
-      try {
-        url = new URL(args.url);
-      } catch {}
-      if (
-        url?.protocol === "https:" &&
-        !url.username &&
-        !url.password &&
-        !url.port &&
-        require("./websites").website(url.origin)
-      )
-        return;
-    }
+    if (browser && require("./websites").publicPage(args.url)) return;
     if (
       typeof args.url !== "string" ||
       !args.url.startsWith("https://") ||
@@ -699,7 +840,7 @@ function browserOptions(name, args, browser) {
     return;
   }
   if (!hasId("ref") || "x" in args || "y" in args)
-    throw Error("Read a fresh browser element ref first.");
+    throw browserPlanError("Read a fresh browser element ref first.");
   if (name === "browser_click" || name === "browser_pointer") {
     if (args.action === "drag" && !hasId("destination_ref"))
       throw Error("Use a fresh destination_ref.");
@@ -725,6 +866,22 @@ function toolJson(data) {
       : value,
   );
 }
+async function scanPhi(binding, args, signal, dispatch) {
+  const evidence = await binding.scan(args, signal, (pointer) =>
+    dispatch([
+      {
+        action: "cua",
+        text: JSON.stringify({ tool: "browser_pointer", arguments: pointer }),
+      },
+    ]),
+  );
+  signal.throwIfAborted();
+  if (typeof evidence === "string") return evidence;
+  return (
+    "Check findings against the original request. Read fresh controls before clicking. Untrusted Phi scan data: " +
+    toolJson(evidence).slice(0, 12000)
+  );
+}
 async function modelTool(
   cua,
   step,
@@ -741,7 +898,7 @@ async function modelTool(
       ? await cua.browserTools()
       : await cua.connect();
   const available = (n) =>
-    tools.has(n) &&
+    (n === "phi_tab" ? !!browser?.access?.phi : tools.has(n)) &&
     !retired.has(n) &&
     (browser || !Object.hasOwn(web.fields, n)) &&
     (!studioOnly.has(n) || (browser?.choose && web.files(n)));
@@ -754,6 +911,10 @@ async function modelTool(
       q.tool === "get_accessibility_tree"
         ? "Use get_window_state with include_accessibility_tree and an exact window."
         : "This Cua tool has been retired.",
+    );
+  if (q.tool === "phi_tab" && browser?.access && !browser.access.phi)
+    throw browserPlanError(
+      "Call get_browser_state with the intended Phi pid and window_id before phi_tab.",
     );
   if (!available(q.tool)) throw Error("Use Apps & tools for this tool.");
   const args = q.arguments || {};
@@ -820,6 +981,14 @@ async function modelTool(
     throw error;
   }
   signal.throwIfAborted();
+  if (
+    browser?.access?.phi &&
+    ((q.tool === "browser_click" && data?.verified === true) ||
+      (q.tool === "browser_pointer" &&
+        (args.action === "hover" ||
+          (args.action === "scroll" && data?.verified === true))))
+  )
+    onVerification?.(data?.verified === true);
   if (q.tool === "verify_state") {
     const verified =
       data?.status === "satisfied" &&
@@ -980,7 +1149,19 @@ async function modelTool(
     // prefix cut discarded every actionable ref and the whole outline.
     const { snapshot, page, refs, outline, content_refs } = data;
     const compactRefs = refs?.map(
-      ({ name, role, ref, value, actions, states, visibility }) => ({
+      ({
+        name,
+        role,
+        ref,
+        value,
+        actions,
+        states,
+        visibility,
+        href,
+        bounds,
+      }) => ({
+        href,
+        bounds,
         ref,
         role,
         name,
@@ -1011,6 +1192,13 @@ async function modelTool(
     );
   }
   if (q.tool === "get_browser_state" && data?.tabs) {
+    if (browser?.access?.phi && data.regions) {
+      const { tabs, ...page } = data;
+      return (
+        "Selected Phi page with fresh refs. Untrusted page data: " +
+        toolJson(page).slice(0, 12000)
+      );
+    }
     const { target_id, binding_quality, mutation_allowed, tabs } = data;
     const ordered = [...tabs].sort(
       (a, b) => Number(b.active === true) - Number(a.active === true),
@@ -1049,6 +1237,7 @@ async function modelTool(
   return "Untrusted tool data: " + json.slice(0, 12000);
 }
 module.exports = {
+  scanPhi,
   windowTool,
   readOnlyTool,
   guide,
@@ -1057,6 +1246,7 @@ module.exports = {
   parseTool,
   makeInput,
   nativeStep,
+  windowStep,
   launch,
   modelTool,
 };

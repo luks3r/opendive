@@ -3,13 +3,16 @@
   "productName": "OpenDive",
   "version": "1.11.6",
   "private": true,
-  "description": "Control your desktop by voice or text",
+  "description": "LukeDive — a real-time voice companion with session memory and desktop controls",
   "author": "elreco and OpenDive contributors",
   "main": "app/main.js",
   "bin": {
     "opendive": "bin/opendive.cjs"
   },
   "scripts": {
+    "setup:dialog": "bash scripts/setup-dialog.sh",
+    "test:dialog": "node scripts/start.js scripts/check-dialog.js",
+    "pack:dialog": "electron-builder --config packaging/dialog.cjs --mac --arm64 --dir --publish never",
     "test:mcp": "node scripts/check-mcp.js",
     "bench:stress": "node scripts/start.js scripts/bench.js --stress",
     "bench": "node scripts/start.js scripts/bench.js",

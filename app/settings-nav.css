@@ -162,3 +162,66 @@
     grid-area: 2/1/6/-1;
   }
 }
+
+#paneMimi {
+  container-type: inline-size;
+}
+#paneMimi .historySettings {
+  padding: 13px 0 7px;
+  border-top: 1px solid var(--line);
+}
+#paneMimi .historySettings h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+#paneMimi .historyFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+#paneMimi label:not(.row) {
+  display: block;
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+#paneMimi p {
+  margin: 7px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+#paneMimi details {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+#paneMimi details:first-of-type {
+  border: none;
+}
+#paneMimi summary {
+  padding: 10px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+#paneMimi details:first-of-type summary {
+  padding-top: 3px;
+  color: var(--accent);
+  font-size: 12px;
+}
+#paneMimi details[open] {
+  padding-bottom: 12px;
+}
+#paneMimi #mimiText {
+  margin-bottom: 8px;
+  resize: vertical;
+}
+@container (max-width: 470px) {
+  #paneMimi .historyFields {
+    grid-template-columns: 1fr 1fr;
+  }
+  #paneMimi .historyFields > :first-child {
+    grid-column: 1/-1;
+  }
+}

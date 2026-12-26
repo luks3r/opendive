@@ -106,3 +106,34 @@ test("a transport loss seals dispatched input, including a partial native batch,
     saved.recovery.assertFresh(s);
   assert.doesNotMatch(prompt(saved), /private|enter|First/);
 });
+
+test("one-shot requests and stalled clicks cannot become unrestricted continuations", () => {
+  const { stalledClicks } = require("../app/tasks");
+  const failed = { action: "click", state: "Unconfirmed" };
+  const read = { action: "get_browser_state", state: "Sent" };
+  const steps = [
+    read,
+    failed,
+    read,
+    { action: "click", state: "Skipped" },
+    failed,
+  ];
+  assert.equal(stalledClicks(steps), true);
+  assert.equal(
+    checkpoint({ ...task, steps }, goal, "chatgpt", scope),
+    undefined,
+  );
+  assert.equal(
+    checkpoint({ ...task, singleTurn: true }, goal, "chatgpt", scope),
+    undefined,
+  );
+  assert.equal(
+    stalledClicks([failed, { ...read, state: "Verified" }, failed]),
+    true,
+  );
+  assert.equal(
+    stalledClicks([failed, { ...failed, state: "Verified" }, failed]),
+    false,
+  );
+  assert.equal(stalledClicks([read, failed, read]), false);
+});

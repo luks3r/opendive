@@ -41,3 +41,29 @@ function bindScreenCapture(bridge) {
 }
 
 module.exports = { bindScreenCapture };
+
+function bindMemory(bridge) {
+  const start = bridge.func("void mimi_begin(uint32_t, int)");
+  const stop = bridge.func("void mimi_end(void)");
+  const state = bridge.func("int mimi_state(void)");
+  const recent = bridge.func("void *mimi_recent(_Out_ size_t *)");
+  const free = bridge.func("void opendive_free_screen_image(void *)");
+  return {
+    start,
+    stop,
+    state,
+    snapshot() {
+      const size = [0];
+      const bytes = recent(size);
+      if (!bytes) return;
+      try {
+        return JSON.parse(
+          Buffer.from(ffi.decode(bytes, "uint8_t", Number(size[0]))).toString(),
+        );
+      } finally {
+        free(bytes);
+      }
+    },
+  };
+}
+module.exports.bindMemory = bindMemory;

@@ -8,7 +8,11 @@ let spoken = "";
 let hint = defaultPrompt;
 function preview(text) {
   spoken = text?.trim().replace(/\s+/gu, " ") || "";
-  input.placeholder = spoken || hint;
+  input.placeholder = prefs?.dialogBuild
+    ? prefs.onboarded
+      ? tr("Type or speak…")
+      : tr("Test microphone")
+    : spoken || hint;
 }
 function clearPreview() {
   if (!input.value.trim()) input.value = "";
@@ -27,6 +31,7 @@ function applyLanguage(settings) {
   refresh();
 }
 let transcribed = false,
+  headphones = false,
   voice = false,
   audioReady = false,
   audioTimer,
@@ -59,7 +64,12 @@ function resizeBar() {
   }
   // Progress messages often alternate between one and two lines. Keep the
   // working window stable and only grow it when more content needs space.
-  if (busy && settings.hidden && !folded) {
+  if (
+    busy &&
+    settings.hidden &&
+    !folded &&
+    !panel.classList.contains("dialogMode")
+  ) {
     workingHeight = Math.max(workingHeight, height);
     height = workingHeight;
   } else workingHeight = 0;
@@ -70,6 +80,7 @@ function resizeBar() {
     !settings.hidden,
     folded,
     !settings.hidden && settings.classList.contains("workspace"),
+    panel.classList.contains("dialogMode") ? threadView.size() : undefined,
   );
 }
 const barObserver = new ResizeObserver(resizeBar);
@@ -126,9 +137,14 @@ function foldBar(value) {
 }
 $("fold").onclick = () => foldBar(!folded);
 $("expandBar").onclick = () => foldBar(false);
-function muteMic(value) {
+function muteMic(value, control = "toggle") {
   if (!voice) return;
   muted = value;
+  if (
+    prefs?.ruVoice &&
+    supportsRussianSpeech(prefs.provider, prefs.dialogBuild)
+  )
+    dive.send("speechControl", !value && companion.holding ? "hold" : control);
   for (const track of stream?.getAudioTracks() || []) track.enabled = !muted;
   refresh();
 }
@@ -155,7 +171,10 @@ function refresh() {
     : tr("Mute microphone");
   $("micToggle").setAttribute("aria-label", $("micToggle").title);
   $("micToggle").setAttribute("aria-pressed", String(muted));
-  $("sun").classList.toggle("listening", voice && !muted && !playback.reading);
+  $("sun").classList.toggle(
+    "listening",
+    voice && !muted && (headphones || !playback.reading),
+  );
   $("sun").classList.toggle("working", busy && !playback.active);
   $("sun").classList.toggle("speaking", playback.active && !playback.pending);
   $("sharing").hidden = !voice;
@@ -167,7 +186,13 @@ function refresh() {
       prefs?.liveVideo ||
       prefs?.liveModels?.[prefs.provider] ||
       prefs?.provider === "minicpm";
-    $("sharingMode").textContent = live ? tr("Live screen") : tr("Snapshots");
+    $("sharingMode").textContent = duplexActive
+      ? commentsActive
+        ? tr("MiniCPM · Comments")
+        : tr("MiniCPM · Live")
+      : live
+        ? tr("Live screen")
+        : tr("Snapshots");
   }
   if (voice && prefs) {
     const provider = prefs.provider;
@@ -176,6 +201,9 @@ function refresh() {
         provider,
         live: !!prefs.liveModels?.[provider],
         whisper: transcribed,
+        zipformer:
+          supportsRussianSpeech(provider, prefs.dialogBuild) && prefs.ruVoice,
+        asrModel: prefs.asrModel,
         voice: true,
         driver: prefs.driverAvailable,
         replies: prefs.speakReplies,
@@ -186,14 +214,21 @@ function refresh() {
           "trustedrouter",
           "openrouter",
           "deepseek",
+          "nanogpt",
           "vercel",
         ].includes(provider),
       },
       tr,
     );
-    $("sharing").title = [workScope || $("activeModel").textContent, mode].join(
-      " · ",
-    );
+    $("sharing").title = [
+      workScope || $("activeModel").textContent,
+      duplexActive
+        ? tr(
+            "GigaAM · Screen, microphone and audio → {host} · Commands → main model",
+            { host: prefs.cpmHost },
+          )
+        : mode,
+    ].join(" · ");
     $("sharing").setAttribute("aria-label", $("sharing").title);
     $("go").setAttribute("aria-description", $("sharing").title);
   } else {
@@ -226,6 +261,7 @@ function refresh() {
   $("identity").classList.toggle("listening", voice);
   syncResponse();
   companion.paint();
+  if (prefs?.dialogBuild) threadView.paint();
 }
 function showApprovalReset(requested, saved) {
   if (requested !== "all" && saved === "all")
@@ -252,6 +288,8 @@ $("answer").addEventListener("click", (e) => {
 let whisperAttempt = 0,
   startErrorTimer;
 function status(text, whisperHelp = false, streaming = false) {
+  if (prefs?.dialogBuild && !streaming)
+    panel.classList.remove("dialogAnswered");
   if (text) clearTimeout(startErrorTimer);
   if (
     folded &&
@@ -303,6 +341,7 @@ function fail(e) {
   );
 }
 input.oninput = () => {
+  if (commentsActive) dive.send("composing", !!input.value.trim());
   refresh();
   if (!prefs?.wayland && input.value.length === 1 && $("settings").hidden)
     dive.send("warm");
@@ -369,10 +408,16 @@ function releaseDisplay() {
   frameCanvas.width = 0;
   opening = null;
 }
-let broadcastPeer;
+let broadcastPeer,
+  appSoundState,
+  duplexActive = false,
+  commentsActive = false;
 function reset() {
   broadcastPeer?.close();
   broadcastPeer = null;
+  commentsActive = false;
+  appSoundState = undefined;
+  duplexActive = false;
   clearTimeout(audioTimer);
   audioReady = false;
   playback.stop();
@@ -394,8 +439,13 @@ async function startVoice(automatic) {
   const v = version;
   const session = await dive.invoke("voice", automatic);
   if (v !== version || !session) return;
+  duplexActive = !!session.duplex;
+  commentsActive = !!session.comments;
+  if (commentsActive) dive.send("composing", !!input.value.trim());
   transcribed = session.transcribed;
+  headphones = session.headphones === true;
   voice = true;
+  if (companion.holding) dive.send("speechControl", "hold");
   refresh();
   const mic = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -451,14 +501,16 @@ async function startVoice(automatic) {
       audioReady = true;
       refresh();
     }
-    // Keep synthesized replies out of a non-Live microphone turn.
-    if (!playback.reading && !session.liveSession) dive.send("audio", e.data);
+    // Speaker feedback can become a command. Barge-in requires explicit headphones mode.
+    const listening = !playback.reading || headphones;
+    if (listening && !session.liveSession) dive.send("audio", e.data);
     paint = !paint;
     if (!paint || !meter || document.hidden) return;
     meter.getByteFrequencyData(bins);
     const bars = $("micLevel").children;
     const levels = micBands(bins, meter.fftSize, meter.context.sampleRate);
-    const power = muted || playback.reading ? 0 : Math.max(...levels) - 0.14;
+    if (prefs?.dialogBuild && !muted) threadView.level(levels);
+    const power = muted || !listening ? 0 : Math.max(...levels) - 0.14;
     $("sun").style.transform = "scale(" + (1 + power * 0.13) + ")";
     for (let i = 0; i < bars.length; i++)
       bars[i].style.transform = "scaleY(" + levels[i] + ")";
@@ -539,6 +591,7 @@ $("command").onsubmit = async (e) => {
     clearTimeout(startErrorTimer);
     preview("");
     dive.send("command", input.value);
+    if (commentsActive) dive.send("composing", false);
     input.value = "";
     refresh();
   } else if (prefs?.wayland) return;
@@ -553,7 +606,7 @@ async function beginVoice(automatic = false) {
   clearTimeout(startErrorTimer);
   const requested = (starting = version);
   try {
-    if (!prefs?.onboarded) {
+    if (!prefs?.onboarded && !prefs?.dialogBuild) {
       await openSettings();
       return;
     }
@@ -699,7 +752,25 @@ dive.on("ui", async (name, data) => {
     refreshUpdateStatus();
     return;
   }
+  if (prefs?.dialogBuild) threadView.receive(name, data);
   switch (name) {
+    case "appSound":
+      appSoundState = data;
+      refresh();
+      break;
+    case "observerOffline":
+      appSoundState = undefined;
+      commentsActive = false;
+      duplexActive = false;
+      refresh();
+      break;
+    case "nanoCode":
+      if (nanoPending && selected() === "nanogpt")
+        $("nanoStatus").textContent = tr(
+          "Verify code {code} and confirm sign-in in your browser.",
+          { code: data },
+        );
+      break;
     case "setup":
       input.value = data;
       refresh();

@@ -16,6 +16,8 @@ const observationTool = (name) =>
     "list_apps",
     "get_screen_size",
     "get_browser_state",
+    "sample_media",
+    "recall_media",
     "get_window_state",
     "verify_state",
   ].includes(name);

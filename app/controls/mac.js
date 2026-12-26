@@ -77,11 +77,13 @@ function createAdapter(lib, ownerPid = process.pid) {
   const stringType = bind("unsigned long CFStringGetTypeID(void)")();
   const booleanType = bind("unsigned long CFBooleanGetTypeID(void)")();
   const valueType = bind("unsigned long AXValueGetTypeID(void)")();
+  const urlType = bind("unsigned long CFURLGetTypeID(void)");
+  const urlString = bind("void *CFURLGetString(void *)");
   const utf8 = 0x08000100;
 
-  function string(ref) {
-    if (!ref || type(ref) !== stringType || length(ref) > 96) return "";
-    const buf = Buffer.alloc(384);
+  function string(ref, limit = 96) {
+    if (!ref || type(ref) !== stringType || length(ref) > limit) return "";
+    const buf = Buffer.alloc(limit * 4 + 1);
     if (!getString(ref, buf, buf.length, utf8)) return "";
     const text = buf.toString("utf8", 0, buf.indexOf(0));
     return text.length === length(ref) ? text : "";
@@ -202,7 +204,7 @@ function createAdapter(lib, ownerPid = process.pid) {
         const rect = bounds(pos, size);
         if (!rect || string(role) !== "AXWindow" || flag(minimized))
           return null;
-        return { win, owner, rect };
+        return { win, owner, rect, app };
       }
       const active = focus();
       if (!active) return fail;
@@ -215,6 +217,98 @@ function createAdapter(lib, ownerPid = process.pid) {
           equal(latest.win, win) &&
           Object.keys(rect).every((key) => rect[key] === latest.rect[key])
         );
+      }
+      // Query a proposed point, never infer a link from the containing page.
+      function shortAt(el) {
+        const url = copy(attribute, el, key("AXURL"));
+        if (!url) return null;
+        let value = url;
+        if (type(url) !== stringType) {
+          if (type(url) !== urlType()) return null;
+          value = urlString(url);
+        }
+        const id = require("../phi-shorts").shortId(string(value, 2048));
+        return id && stillFocused() ? { owner, id } : null;
+      }
+      if (target?.shortLink) {
+        let { x, y, viewport } = target.shortLink;
+        // A browser viewport excludes toolbars and sidebars. Project only
+        // through a measured AXWebArea, then hit-test the projected link.
+        if (viewport) {
+          if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 100))
+            return null;
+          let node = copy(
+            hit,
+            desktop,
+            rect.x + rect.width / 2,
+            rect.y + rect.height / 2,
+          );
+          let web;
+          for (let depth = 0; depth < 20 && pid(node) === owner; depth++) {
+            if (timeout(node, 0.04)) return null;
+            const [role, parent] = read(node, "AXRole", "AXParent");
+            if (string(role) === "AXWebArea") {
+              web = bounds(...read(node, "AXPosition", "AXSize"));
+              break;
+            }
+            node = parent;
+          }
+          if (!web) return null;
+          x = Math.round(web.x + (x * web.width) / 100);
+          y = Math.round(web.y + (y * web.height) / 100);
+        }
+        if (![x, y].every(Number.isFinite)) return null;
+        let el = copy(hit, desktop, x, y);
+        for (let i = 0; i < 8 && pid(el) === owner; i++) {
+          if (timeout(el, 0.04)) return null;
+          const [kind, parent, window] = read(
+            el,
+            "AXRole",
+            "AXParent",
+            "AXWindow",
+          );
+          const role = string(kind);
+          if (role === "AXLink") {
+            const link = window && equal(window, win) ? shortAt(el) : null;
+            return viewport && link ? { ...link, x, y } : link;
+          }
+          if (!["AXImage", "AXGroup", "AXStaticText"].includes(role))
+            return null;
+          el = parent;
+        }
+        return null;
+      }
+      // Inspect only the focus chain. A page URL alone cannot establish
+      // keyboard focus (the address bar, comments or a slider can own it).
+      if (target === "focusedShort") {
+        let el = copy(attribute, active.app, key("AXFocusedUIElement"));
+        for (let depth = 0; depth < 16 && pid(el) === owner; depth++) {
+          if (timeout(el, 0.04)) return null;
+          const [kind, parent, editable, modal] = read(
+            el,
+            "AXRole",
+            "AXParent",
+            "AXEditable",
+            "AXModal",
+          );
+          const role = string(kind);
+          if (flag(editable) || flag(modal)) return null;
+          if (role === "AXWebArea") return shortAt(el);
+          if (
+            ![
+              "AXGroup",
+              "AXVideo",
+              "AXStaticText",
+              "AXScrollArea",
+              "AXButton",
+              "AXLink",
+              "AXImage",
+            ].includes(role)
+          )
+            return null;
+          el = parent;
+        }
+        return null;
       }
       function hitControl(el, x, y) {
         // Some AX providers hit the caption/icon inside a control. Do not
@@ -374,6 +468,9 @@ function createAdapter(lib, ownerPid = process.pid) {
     }
   }
   return {
+    shortLink: ({ x, y, viewport, signal } = {}) =>
+      run({ shortLink: { x, y, viewport } }, signal) || null,
+    focusedShort: ({ signal } = {}) => run("focusedShort", signal) || null,
     snapshot: ({ signal } = {}) => run(null, signal),
     matches: (target) => run(target ?? {}, target?.signal),
     dispose,

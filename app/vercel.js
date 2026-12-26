@@ -37,8 +37,12 @@ class WhisperGateway extends ChatCompletions {
       this.partial && ((text) => this.partial(text)),
     );
   }
-  voiceReady() {
-    return ready("whisper", this.request);
+  async voiceReady() {
+    if (!this.ruVoice) return ready("whisper", this.request);
+    const RussianSpeech = require("./ru-voice");
+    this.speech.close?.();
+    this.speech = new RussianSpeech(this);
+    await this.speech.open(this.ruVoice);
   }
 }
 class Vercel extends WhisperGateway {

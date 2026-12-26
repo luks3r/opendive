@@ -16,7 +16,7 @@ function macAdapter(start = fork) {
     old.once("exit", () => clearTimeout(timeout));
   }
   function invoke(method, { signal, check, ...target }) {
-    if (signal.aborted || (!worker && method !== "snapshot")) return null;
+    if (signal.aborted || (!worker && method === "matches")) return null;
     if (!worker) {
       // System-wide AX hit testing can reach our own AppKit windows. A thread
       // inside Electron can crash if AppKit handles that request off-main.
@@ -65,6 +65,8 @@ function macAdapter(start = fork) {
   }
   return {
     close,
+    shortLink: (options) => invoke("shortLink", options),
+    focusedShort: (options) => invoke("focusedShort", options),
     snapshot: (options) => invoke("snapshot", options),
     matches: (options) => invoke("matches", options),
   };

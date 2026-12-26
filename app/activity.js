@@ -50,6 +50,7 @@ $("workWindow").onchange = async () => {
 function activityAction(step) {
   switch (step.action) {
     case "visit":
+    case "phi_tab":
     case "browser_navigate":
       return tr("Open website");
     case "get_browser_state":
@@ -119,6 +120,8 @@ $("editTask").onclick = () => {
 };
 $("autoBrowser").onchange = () => {
   $("debugNotice").hidden = !$("autoBrowser").checked;
+  $("phiBrowser").disabled =
+    !$("autoBrowser").checked || $("phiBrowser").dataset.available !== "yes";
   resizeBar();
 };
 $("temporaryBrowser").onclick = async () => {
@@ -201,10 +204,24 @@ function renderActivity({
       second: "2-digit",
     });
     const stats = [task.provider, time];
+    if (task.route)
+      stats.push(
+        [task.route, task.liveEngine, task.liveStage]
+          .filter(Boolean)
+          .join(" · "),
+      );
     if (task.elapsed != null)
       stats.push((task.elapsed / 1000).toFixed(1) + " s");
     if (task.firstDispatch != null)
       stats.push(tr("First dispatch {ms} ms", { ms: task.firstDispatch }));
+    if (task.timing)
+      stats.push(
+        tr("Preparation {prep} ms · {count} model requests {ms} ms", {
+          prep: task.timing.prepareMs,
+          count: task.timing.rounds,
+          ms: task.timing.modelMs,
+        }),
+      );
     const verified = task.steps.filter((s) => s.state === "Verified").length;
     const replans = task.steps.filter((s) => s.state === "Replanning").length;
     if (verified) stats.push(tr("{count} verified", { count: verified }));

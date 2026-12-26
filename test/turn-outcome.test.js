@@ -220,3 +220,11 @@ test("completion review needs a known gap and never overrides a denied or uncert
   assert.equal(reviewCompletion(task, request, guard), undefined);
   assert.equal(guard.resuming, true);
 });
+
+test("a later sent action cannot prove the effect of an unconfirmed click", () => {
+  const steps = [
+    { action: "click", state: "Unconfirmed" },
+    { action: "click", state: "Sent" },
+  ];
+  assert.equal(turnOutcome({ steps }, false).accepted, false);
+});

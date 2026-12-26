@@ -79,6 +79,7 @@ class Guard {
     reviewMode = () => "all",
     active = () => undefined,
     windowTarget,
+    pointerWindow,
     diagnostic = () => {},
   }) {
     Object.assign(this, {
@@ -92,6 +93,7 @@ class Guard {
       reviewMode,
       active,
       windowTarget,
+      pointerWindow,
       diagnostic,
     });
     this.reset();
@@ -202,6 +204,8 @@ class Guard {
       signal.throwIfAborted();
       const current = { focus: this.active() };
       current.target = this.windowTarget?.(current.focus);
+      if (current.focus && this.automatic())
+        current.pointerWindow = this.pointerWindow?.(current.focus);
       this.preparing = current;
       current.map = this.map(current);
       // Capture can fail or be superseded before observe consumes this.
@@ -276,6 +280,13 @@ class Guard {
       performance.now() - cached.at < 180
       ? cached.frame
       : null;
+  }
+  // A scoped browser round has no desktop pixels or accessibility tree.
+  // Never reuse desktop coordinates after returning from another Space.
+  observePinned() {
+    this.requireObservation();
+    this.awaitingScreen = this.newPlan = false;
+    this.observedFocus = null;
   }
   requireObservation() {
     this.observation = this.cached = this.preparing = this.preview = null;
@@ -361,6 +372,18 @@ class Guard {
       height: field.height / display.height,
     };
   }
+  // Video, hover and overlays can repaint every pixel between planning and
+  // dispatch. Automatic model input follows the window and native identities.
+  checkInputWindow(proposal) {
+    this.signal.throwIfAborted();
+    if (
+      proposal.pointerWindow &&
+      (this.active() !== this.observedFocus ||
+        this.pointerWindow(this.observedFocus) !== proposal.pointerWindow)
+    )
+      shifted("The active window changed.", "window");
+    this.keyboardTarget();
+  }
   async checkKeyboard(proposal, step, check) {
     const { signal } = this;
     const { keyboard } = proposal;
@@ -379,6 +402,11 @@ class Guard {
         stale("Paused · The display changed. Check the primary screen.");
       return area;
     };
+    if (proposal.model && this.automatic()) {
+      await verify();
+      signal.throwIfAborted();
+      return this.checkInputWindow(proposal);
+    }
     // Let a closing review panel, caret blink or focus animation settle.
     // Retry only observations. The driver has not received any keys yet.
     const compare = async (frame) => {
@@ -544,15 +572,22 @@ class Guard {
     }
     // Validate the focused control immediately before dispatch, after the
     // driver has connected. A blinking video outside this field is irrelevant.
-    if (keyboard) return { keyboard, frame, area, reobserve };
-    // Without a native field identity compare the entire original screen.
+    const input = { model, pointerWindow: observation?.pointerWindow };
+    if (keyboard) return { keyboard, frame, area, reobserve, ...input };
+    // Reviewed input without a field uses the entire original screen.
     // Wait for the driver before checking, just like field-bound input.
     if (checkAtDispatch && ["type", "press"].includes(step.action))
-      return { frame, screenOnly: true };
+      return { frame, screenOnly: true, ...input };
     // Cua does not move the pointer before dispatch. Production checks the
     // approved target once, immediately before sending input.
     if ((preflight || checkAtDispatch) && (click || step.action === "drag")) {
-      const proposal = { frame, target: item?.target, item, reobserve };
+      const proposal = {
+        frame,
+        target: item?.target,
+        item,
+        reobserve,
+        ...input,
+      };
       if (checkAtDispatch) return proposal;
       await this.recheck(proposal, step, { check }, true);
       await check();
@@ -582,6 +617,11 @@ class Guard {
       if (target && !(await this.access.run("matches", target))) shifted();
       signal.throwIfAborted();
     };
+    if (proposal.model && this.automatic()) {
+      await verifyIdentity();
+      await context?.check();
+      return this.checkInputWindow(proposal);
+    }
     const read = async (verify = true) => {
       if (verify) await verifyIdentity();
       signal.throwIfAborted();
